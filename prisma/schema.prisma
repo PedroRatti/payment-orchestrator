@@ -1,0 +1,39 @@
+generator client {
+  provider     = "prisma-client"
+  output       = "../src/infrastructure/database/prisma/generated"
+  moduleFormat = "cjs"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+enum PaymentMethod {
+  PIX @map("pix")
+}
+
+enum PaymentStatus {
+  PENDING  @map("pending")
+  APPROVED @map("approved")
+  DECLINED @map("declined")
+  FAILED   @map("failed")
+}
+
+model Payment {
+  id                String        @id @db.Uuid
+  amountInCents     Int           @map("amount_in_cents")
+  currency          String        @default("BRL") @db.Char(3)
+  method            PaymentMethod @default(PIX)
+  reference         String        @db.VarChar(255)
+  status            PaymentStatus @default(PENDING)
+  providerPaymentId String?       @unique @map("provider_payment_id")
+  pixCode           String?       @map("pix_code") @db.Text
+  failureCode       String?       @map("failure_code") @db.VarChar(100)
+  failureMessage    String?       @map("failure_message") @db.Text
+  createdAt         DateTime      @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt         DateTime      @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  @@index([reference])
+  @@index([status])
+  @@map("payments")
+}
