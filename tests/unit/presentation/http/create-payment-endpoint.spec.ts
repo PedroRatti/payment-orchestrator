@@ -5,6 +5,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { PaymentGatewayError } from '../../../../src/application/errors/payment-gateway-error';
 import type { CreatePaymentExecutor } from '../../../../src/presentation/http/controllers/create-payment.controller';
+import type { GetPaymentExecutor } from '../../../../src/presentation/http/controllers/get-payment.controller';
 import { InvalidPaymentError } from '../../../../src/domain/errors/invalid-payment-error';
 import { PaymentMethod } from '../../../../src/domain/enums/payment-method';
 import { PaymentStatus } from '../../../../src/domain/enums/payment-status';
@@ -17,6 +18,7 @@ interface HttpResult {
 
 describe('POST /payments', () => {
   let createPaymentUseCase: CreatePaymentExecutor;
+  let getPaymentUseCase: GetPaymentExecutor;
   let app: Express;
 
   beforeEach(() => {
@@ -24,8 +26,13 @@ describe('POST /payments', () => {
       execute: vi.fn(),
     };
 
+    getPaymentUseCase = {
+      execute: vi.fn(),
+    };
+
     app = createApp({
       createPaymentUseCase,
+      getPaymentUseCase,
     });
   });
 

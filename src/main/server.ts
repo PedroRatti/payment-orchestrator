@@ -1,6 +1,7 @@
 import 'dotenv/config';
 
 import { CreatePaymentUseCase } from '../application/use-cases/create-payment';
+import { GetPaymentUseCase } from '../application/use-cases/get-payment';
 import { PrismaPaymentRepository } from '../infrastructure/database/repositories/prisma-payment-repository';
 import { JuntosSeFazPaymentGateway } from '../infrastructure/gateways/juntos-se-faz/juntos-se-faz-payment-gateway';
 import { createApp } from './app';
@@ -22,8 +23,11 @@ const createPaymentUseCase = new CreatePaymentUseCase(
   paymentGateway,
 );
 
+const getPaymentUseCase = new GetPaymentUseCase(paymentRepository);
+
 const app = createApp({
   createPaymentUseCase,
+  getPaymentUseCase,
 });
 
 app.listen(port, () => {
