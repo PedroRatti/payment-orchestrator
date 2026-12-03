@@ -1,5 +1,6 @@
 import express, { type Express } from 'express';
 
+import { errorHandler } from '../presentation/http/middlewares/error-handler';
 import type { CreatePaymentExecutor } from '../presentation/http/controllers/create-payment.controller';
 import { CreatePaymentController } from '../presentation/http/controllers/create-payment.controller';
 import type { GetPaymentExecutor } from '../presentation/http/controllers/get-payment.controller';
@@ -31,6 +32,8 @@ export function createApp(dependencies: AppDependencies): Express {
     '/payments',
     createPaymentRouter(createPaymentController, getPaymentController),
   );
+
+  app.use(errorHandler);
 
   return app;
 }

@@ -1,0 +1,43 @@
+import type { NextFunction, Request, Response } from 'express';
+
+import { PaymentGatewayError } from '../../../application/errors/payment-gateway-error';
+import { PaymentNotFoundError } from '../../../application/errors/payment-not-found-error';
+import { InvalidPaymentError } from '../../../domain/errors/invalid-payment-error';
+
+export function errorHandler(
+  error: unknown,
+  _request: Request,
+  response: Response,
+  next: NextFunction,
+): Response | void {
+  if (response.headersSent) {
+    next(error);
+    return;
+  }
+
+  if (error instanceof InvalidPaymentError) {
+    return response.status(400).json({
+      error: 'invalid_payment',
+      message: error.message,
+    });
+  }
+
+  if (error instanceof PaymentNotFoundError) {
+    return response.status(404).json({
+      error: 'payment_not_found',
+      message: error.message,
+    });
+  }
+
+  if (error instanceof PaymentGatewayError) {
+    return response.status(502).json({
+      error: error.code,
+      message: error.message,
+    });
+  }
+
+  return response.status(500).json({
+    error: 'internal_server_error',
+    message: 'An unexpected error occurred',
+  });
+}

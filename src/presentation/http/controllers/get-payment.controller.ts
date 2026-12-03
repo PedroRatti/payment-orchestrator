@@ -1,6 +1,5 @@
 import type { Request, Response } from 'express';
 
-import { PaymentNotFoundError } from '../../../application/errors/payment-not-found-error';
 import type {
   GetPaymentInput,
   GetPaymentOutput,
@@ -29,24 +28,10 @@ export class GetPaymentController {
       });
     }
 
-    try {
-      const payment = await this.getPaymentUseCase.execute({
-        id: paymentId,
-      });
+    const payment = await this.getPaymentUseCase.execute({
+      id: paymentId,
+    });
 
-      return response.status(200).json(payment);
-    } catch (error) {
-      if (error instanceof PaymentNotFoundError) {
-        return response.status(404).json({
-          error: 'payment_not_found',
-          message: error.message,
-        });
-      }
-
-      return response.status(500).json({
-        error: 'internal_server_error',
-        message: 'An unexpected error occurred',
-      });
-    }
+    return response.status(200).json(payment);
   };
 }
