@@ -7,5 +7,5 @@ const port = Number.parseInt(process.env.PORT ?? String(DEFAULT_PORT), 10);
 const app = createApp();
 
 app.listen(port, () => {
-    console.info(`HTTP server listening on port ${port}`);
+  console.info(`HTTP server listening on port ${port}`);
 });
