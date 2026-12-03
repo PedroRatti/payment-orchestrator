@@ -1,10 +1,30 @@
+import 'dotenv/config';
+
+import { CreatePaymentUseCase } from '../application/use-cases/create-payment';
+import { PrismaPaymentRepository } from '../infrastructure/database/repositories/prisma-payment-repository';
+import { JuntosSeFazPaymentGateway } from '../infrastructure/gateways/juntos-se-faz/juntos-se-faz-payment-gateway';
 import { createApp } from './app';
 
 const DEFAULT_PORT = 3000;
 
 const port = Number.parseInt(process.env.PORT ?? String(DEFAULT_PORT), 10);
+const gatewayBaseUrl = process.env.JUNTOS_SE_FAZ_BASE_URL;
 
-const app = createApp();
+const paymentRepository = new PrismaPaymentRepository();
+
+const paymentGateway = new JuntosSeFazPaymentGateway({
+  token: process.env.JUNTOS_SE_FAZ_API_TOKEN ?? '',
+  ...(gatewayBaseUrl !== undefined ? { baseUrl: gatewayBaseUrl } : {}),
+});
+
+const createPaymentUseCase = new CreatePaymentUseCase(
+  paymentRepository,
+  paymentGateway,
+);
+
+const app = createApp({
+  createPaymentUseCase,
+});
 
 app.listen(port, () => {
   console.info(`HTTP server listening on port ${port}`);
