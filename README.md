@@ -157,18 +157,70 @@ Preencha `JUNTOS_SE_FAZ_API_TOKEN` com um token válido do ambiente de testes.
 
 Não publique o arquivo `.env` nem credenciais reais no repositório.
 
-## Banco de dados
+## Docker Compose
 
-Inicie o PostgreSQL:
+O Docker Compose executa a API e o PostgreSQL em containers integrados.
+
+Construa as imagens e inicie os serviços:
 
 ```bash
-docker compose up -d
+docker compose up --build -d
 ```
 
-Confira o estado dos containers:
+Aguarde até que os serviços estejam saudáveis:
 
 ```bash
 docker compose ps
+```
+
+A API aplica automaticamente as migrations pendentes antes de iniciar o servidor. Se uma migration falhar, o container da API é encerrado e o servidor não é iniciado.
+
+Por padrão, os serviços ficam disponíveis em:
+
+```text
+API:        http://localhost:3000
+Swagger UI: http://localhost:3000/docs/
+PostgreSQL: localhost:5432
+```
+
+Verifique o healthcheck da API:
+
+```bash
+curl http://localhost:3000/health
+```
+
+No PowerShell:
+
+```powershell
+Invoke-RestMethod http://localhost:3000/health
+```
+
+Acompanhe os logs:
+
+```bash
+docker compose logs -f api
+```
+
+Encerre os containers:
+
+```bash
+docker compose down
+```
+
+O volume do PostgreSQL é preservado por padrão. Para também apagar os dados locais:
+
+```bash
+docker compose down --volumes
+```
+
+Use `--volumes` somente quando quiser remover definitivamente os dados do banco local.
+
+### Execução parcial
+
+Para iniciar somente o PostgreSQL e executar a API diretamente com Node.js:
+
+```bash
+docker compose up -d postgres
 ```
 
 Gere o Prisma Client:
@@ -177,7 +229,7 @@ Gere o Prisma Client:
 npm run prisma:generate
 ```
 
-Aplique as migrations:
+Aplique migrations de desenvolvimento:
 
 ```bash
 npm run db:migrate
@@ -189,17 +241,11 @@ Confira o estado das migrations:
 npm run db:status
 ```
 
-Para encerrar os containers:
-
-```bash
-docker compose down
-```
-
-O volume do PostgreSQL é preservado por padrão. Para removê-lo, utilize `docker compose down --volumes` somente quando quiser apagar os dados locais.
-
 ## Executando a API
 
-Inicie em modo de desenvolvimento:
+A forma recomendada de executar todo o ambiente é com Docker Compose, conforme descrito na seção anterior.
+
+Para executar somente a API diretamente na máquina, com o PostgreSQL já iniciado:
 
 ```bash
 npm run dev

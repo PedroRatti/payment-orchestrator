@@ -18,5 +18,32 @@ services:
       retries: 5
       start_period: 5s
 
+  api:
+    build:
+      context: .
+      target: runtime
+    init: true
+    environment:
+      PORT: 3000
+      LOG_LEVEL: ${LOG_LEVEL:-info}
+      DATABASE_URL: postgresql://${POSTGRES_USER:-postgres}:${POSTGRES_PASSWORD:-postgres}@postgres:5432/${POSTGRES_DB:-payment_orchestrator}?schema=public
+      JUNTOS_SE_FAZ_BASE_URL: ${JUNTOS_SE_FAZ_BASE_URL:-https://www.juntosefaz.com.br/gateway/api/v1}
+      JUNTOS_SE_FAZ_API_TOKEN: ${JUNTOS_SE_FAZ_API_TOKEN:-}
+    ports:
+      - '127.0.0.1:${PORT:-3000}:3000'
+    depends_on:
+      postgres:
+        condition: service_healthy
+    healthcheck:
+      test:
+        - CMD
+        - node
+        - -e
+        - fetch('http://127.0.0.1:3000/health').then(response=>{if(!response.ok)process.exit(1)}).catch(()=>process.exit(1))
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+
 volumes:
   postgres_data:
