@@ -213,6 +213,7 @@ O servidor exige que as variáveis `DATABASE_URL` e `JUNTOS_SE_FAZ_API_TOKEN` es
 | Método | Rota            | Descrição                                |
 | ------ | --------------- | ---------------------------------------- |
 | `GET`  | `/health`       | Verifica a disponibilidade da aplicação  |
+| `GET`  | `/payments`     | Lista o histórico de pagamentos          |
 | `POST` | `/payments`     | Cria um pagamento Pix                    |
 | `GET`  | `/payments/:id` | Consulta um pagamento pelo identificador |
 | `GET`  | `/docs/`        | Exibe o Swagger UI                       |
@@ -239,6 +240,25 @@ O header `Idempotency-Key` é obrigatório e deve conter um UUID único por inte
 ```http
 GET /payments/74dd5f87-b96c-4e4b-8793-b8d67947f044
 ```
+
+### Histórico de pagamentos
+
+```http
+GET /payments?page=1&limit=20&status=approved&reference=order-123
+```
+
+Filtros disponíveis:
+
+| Parâmetro     | Descrição                           | Padrão     |
+| ------------- | ----------------------------------- | ---------- |
+| `page`        | Página atual                        | `1`        |
+| `limit`       | Itens por página, entre `1` e `100` | `20`       |
+| `status`      | Estado do pagamento                 | Todos      |
+| `reference`   | Referência exata                    | Todas      |
+| `createdFrom` | Data inicial em formato ISO 8601    | Sem limite |
+| `createdTo`   | Data final em formato ISO 8601      | Sem limite |
+
+Os pagamentos são retornados do mais recente para o mais antigo.
 
 ## Swagger UI
 

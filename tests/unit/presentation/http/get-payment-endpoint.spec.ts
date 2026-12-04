@@ -9,6 +9,7 @@ import { PaymentStatus } from '../../../../src/domain/enums/payment-status';
 import { createApp } from '../../../../src/main/app';
 import type { CreatePaymentExecutor } from '../../../../src/presentation/http/controllers/create-payment.controller';
 import type { GetPaymentExecutor } from '../../../../src/presentation/http/controllers/get-payment.controller';
+import type { ListPaymentsExecutor } from '../../../../src/presentation/http/controllers/list-payments.controller';
 
 interface HttpResult {
   status: number;
@@ -18,6 +19,7 @@ interface HttpResult {
 describe('GET /payments/:id', () => {
   let createPaymentUseCase: CreatePaymentExecutor;
   let getPaymentUseCase: GetPaymentExecutor;
+  let listPaymentsUseCase: ListPaymentsExecutor;
   let app: Express;
 
   beforeEach(() => {
@@ -29,9 +31,14 @@ describe('GET /payments/:id', () => {
       execute: vi.fn(),
     };
 
+    listPaymentsUseCase = {
+      execute: vi.fn(),
+    };
+
     app = createApp({
       createPaymentUseCase,
       getPaymentUseCase,
+      listPaymentsUseCase,
     });
   });
 

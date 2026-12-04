@@ -11,6 +11,7 @@ import { PaymentStatus } from '../../../../src/domain/enums/payment-status';
 import { createApp } from '../../../../src/main/app';
 import type { CreatePaymentExecutor } from '../../../../src/presentation/http/controllers/create-payment.controller';
 import type { GetPaymentExecutor } from '../../../../src/presentation/http/controllers/get-payment.controller';
+import type { ListPaymentsExecutor } from '../../../../src/presentation/http/controllers/list-payments.controller';
 
 const DEFAULT_IDEMPOTENCY_KEY = '0ac9af1e-d972-4db1-a508-3c33d46faf17';
 
@@ -22,6 +23,7 @@ interface HttpResult {
 describe('POST /payments', () => {
   let createPaymentUseCase: CreatePaymentExecutor;
   let getPaymentUseCase: GetPaymentExecutor;
+  let listPaymentsUseCase: ListPaymentsExecutor;
   let app: Express;
 
   beforeEach(() => {
@@ -33,9 +35,14 @@ describe('POST /payments', () => {
       execute: vi.fn(),
     };
 
+    listPaymentsUseCase = {
+      execute: vi.fn(),
+    };
+
     app = createApp({
       createPaymentUseCase,
       getPaymentUseCase,
+      listPaymentsUseCase,
     });
   });
 

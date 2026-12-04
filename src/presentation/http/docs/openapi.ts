@@ -4,7 +4,7 @@ export const openApiDocument = {
     title: 'Payment Orchestrator API',
     version: '0.1.0',
     description:
-      'API for creating and retrieving Pix payments processed through the Juntos Se Faz gateway.',
+      'API for creating, retrieving and listing Pix payments processed through the Juntos Se Faz gateway.',
   },
   servers: [
     {
@@ -19,7 +19,7 @@ export const openApiDocument = {
     },
     {
       name: 'Payments',
-      description: 'Payment creation and lookup',
+      description: 'Payment creation, lookup and history',
     },
   ],
   paths: {
@@ -46,6 +46,128 @@ export const openApiDocument = {
       },
     },
     '/payments': {
+      get: {
+        tags: ['Payments'],
+        summary: 'List payment history',
+        operationId: 'listPayments',
+        parameters: [
+          {
+            name: 'page',
+            in: 'query',
+            required: false,
+            description: 'Page number starting at 1',
+            schema: {
+              type: 'integer',
+              minimum: 1,
+              default: 1,
+            },
+          },
+          {
+            name: 'limit',
+            in: 'query',
+            required: false,
+            description: 'Number of payments per page',
+            schema: {
+              type: 'integer',
+              minimum: 1,
+              maximum: 100,
+              default: 20,
+            },
+          },
+          {
+            name: 'status',
+            in: 'query',
+            required: false,
+            description: 'Payment status',
+            schema: {
+              type: 'string',
+              enum: ['pending', 'approved', 'declined', 'failed'],
+            },
+          },
+          {
+            name: 'reference',
+            in: 'query',
+            required: false,
+            description: 'Exact payment reference',
+            schema: {
+              type: 'string',
+              minLength: 1,
+              maxLength: 255,
+            },
+          },
+          {
+            name: 'createdFrom',
+            in: 'query',
+            required: false,
+            description: 'Beginning of the creation period',
+            schema: {
+              type: 'string',
+              format: 'date-time',
+            },
+          },
+          {
+            name: 'createdTo',
+            in: 'query',
+            required: false,
+            description: 'End of the creation period',
+            schema: {
+              type: 'string',
+              format: 'date-time',
+            },
+          },
+        ],
+        responses: {
+          '200': {
+            description: 'Paginated payment history',
+            content: {
+              'application/json': {
+                schema: {
+                  $ref: '#/components/schemas/PaymentHistoryResponse',
+                },
+                example: {
+                  data: [
+                    {
+                      id: '74dd5f87-b96c-4e4b-8793-b8d67947f044',
+                      amountInCents: 3990,
+                      currency: 'BRL',
+                      method: 'pix',
+                      reference: 'order-123',
+                      status: 'approved',
+                      providerPaymentId: 'payments_123',
+                      pixCode: 'pix-code-123',
+                      createdAt: '2026-12-03T20:00:00.000Z',
+                      updatedAt: '2026-12-03T20:00:01.000Z',
+                    },
+                  ],
+                  pagination: {
+                    page: 1,
+                    limit: 20,
+                    total: 1,
+                    totalPages: 1,
+                  },
+                },
+              },
+            },
+          },
+          '400': {
+            description: 'Invalid history query',
+            content: {
+              'application/json': {
+                schema: {
+                  $ref: '#/components/schemas/ErrorResponse',
+                },
+                example: {
+                  error: 'invalid_payment_history_query',
+                  message: 'Limit must be an integer between 1 and 100',
+                },
+              },
+            },
+          },
+          '500': {
+            $ref: '#/components/responses/InternalServerError',
+          },
+        },
+      },
       post: {
         tags: ['Payments'],
         summary: 'Create a Pix payment',
@@ -338,6 +460,46 @@ export const openApiDocument = {
           updatedAt: {
             type: 'string',
             format: 'date-time',
+          },
+        },
+      },
+      PaymentHistoryResponse: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['data', 'pagination'],
+        properties: {
+          data: {
+            type: 'array',
+            items: {
+              $ref: '#/components/schemas/Payment',
+            },
+          },
+          pagination: {
+            $ref: '#/components/schemas/Pagination',
+          },
+        },
+      },
+      Pagination: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['page', 'limit', 'total', 'totalPages'],
+        properties: {
+          page: {
+            type: 'integer',
+            minimum: 1,
+          },
+          limit: {
+            type: 'integer',
+            minimum: 1,
+            maximum: 100,
+          },
+          total: {
+            type: 'integer',
+            minimum: 0,
+          },
+          totalPages: {
+            type: 'integer',
+            minimum: 0,
           },
         },
       },

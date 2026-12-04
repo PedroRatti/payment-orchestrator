@@ -1,9 +1,10 @@
 import type { NextFunction, Request, Response } from 'express';
 
+import { IdempotencyConflictError } from '../../../application/errors/idempotency-conflict-error';
+import { InvalidPaymentHistoryQueryError } from '../../../application/errors/invalid-payment-history-query-error';
 import { PaymentGatewayError } from '../../../application/errors/payment-gateway-error';
 import { PaymentNotFoundError } from '../../../application/errors/payment-not-found-error';
 import { InvalidPaymentError } from '../../../domain/errors/invalid-payment-error';
-import { IdempotencyConflictError } from '../../../application/errors/idempotency-conflict-error';
 
 export function errorHandler(
   error: unknown,
@@ -19,6 +20,13 @@ export function errorHandler(
   if (error instanceof InvalidPaymentError) {
     return response.status(400).json({
       error: 'invalid_payment',
+      message: error.message,
+    });
+  }
+
+  if (error instanceof InvalidPaymentHistoryQueryError) {
+    return response.status(400).json({
+      error: 'invalid_payment_history_query',
       message: error.message,
     });
   }

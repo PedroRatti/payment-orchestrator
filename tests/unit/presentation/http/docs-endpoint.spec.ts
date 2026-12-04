@@ -6,6 +6,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { createApp } from '../../../../src/main/app';
 import type { CreatePaymentExecutor } from '../../../../src/presentation/http/controllers/create-payment.controller';
 import type { GetPaymentExecutor } from '../../../../src/presentation/http/controllers/get-payment.controller';
+import type { ListPaymentsExecutor } from '../../../../src/presentation/http/controllers/list-payments.controller';
 import { openApiDocument } from '../../../../src/presentation/http/docs/openapi';
 
 describe('API documentation', () => {
@@ -20,9 +21,14 @@ describe('API documentation', () => {
       execute: vi.fn(),
     };
 
+    const listPaymentsUseCase: ListPaymentsExecutor = {
+      execute: vi.fn(),
+    };
+
     app = createApp({
       createPaymentUseCase,
       getPaymentUseCase,
+      listPaymentsUseCase,
     });
   });
 
@@ -43,9 +49,39 @@ describe('API documentation', () => {
     ]);
 
     expect(openApiDocument.paths['/health'].get).toBeDefined();
+    expect(openApiDocument.paths['/payments'].get).toBeDefined();
     expect(openApiDocument.paths['/payments'].post).toBeDefined();
     expect(openApiDocument.paths['/payments/{id}'].get).toBeDefined();
+  });
 
+  it('documents payment history filters', () => {
+    const listPaymentsOperation = openApiDocument.paths['/payments'].get;
+
+    expect(listPaymentsOperation.parameters).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ name: 'page', in: 'query' }),
+        expect.objectContaining({ name: 'limit', in: 'query' }),
+        expect.objectContaining({ name: 'status', in: 'query' }),
+        expect.objectContaining({
+          name: 'reference',
+          in: 'query',
+        }),
+        expect.objectContaining({
+          name: 'createdFrom',
+          in: 'query',
+        }),
+        expect.objectContaining({
+          name: 'createdTo',
+          in: 'query',
+        }),
+      ]),
+    );
+
+    expect(listPaymentsOperation.responses['200']).toBeDefined();
+    expect(listPaymentsOperation.responses['400']).toBeDefined();
+  });
+
+  it('documents payment idempotency', () => {
     const createPaymentOperation = openApiDocument.paths['/payments'].post;
 
     expect(createPaymentOperation.parameters).toEqual(
