@@ -7,6 +7,7 @@ import type { GetPaymentExecutor } from '../presentation/http/controllers/get-pa
 import { GetPaymentController } from '../presentation/http/controllers/get-payment.controller';
 import { healthRouter } from '../presentation/http/routes/health.routes';
 import { createPaymentRouter } from '../presentation/http/routes/payment.routes';
+import { docsRouter } from '../presentation/http/routes/docs.routes';
 
 export interface AppDependencies {
   createPaymentUseCase: CreatePaymentExecutor;
@@ -27,6 +28,7 @@ export function createApp(dependencies: AppDependencies): Express {
     dependencies.getPaymentUseCase,
   );
 
+  app.use('/docs', docsRouter);
   app.use('/health', healthRouter);
   app.use(
     '/payments',

@@ -1,0 +1,338 @@
+export const openApiDocument = {
+  openapi: '3.0.3',
+  info: {
+    title: 'Payment Orchestrator API',
+    version: '0.1.0',
+    description:
+      'API for creating and retrieving Pix payments processed through the Juntos Se Faz gateway.',
+  },
+  servers: [
+    {
+      url: '/',
+      description: 'Current server',
+    },
+  ],
+  tags: [
+    {
+      name: 'Health',
+      description: 'Application health check',
+    },
+    {
+      name: 'Payments',
+      description: 'Payment creation and lookup',
+    },
+  ],
+  paths: {
+    '/health': {
+      get: {
+        tags: ['Health'],
+        summary: 'Check application health',
+        operationId: 'getHealth',
+        responses: {
+          '200': {
+            description: 'Application is healthy',
+            content: {
+              'application/json': {
+                schema: {
+                  $ref: '#/components/schemas/HealthResponse',
+                },
+                example: {
+                  status: 'ok',
+                },
+              },
+            },
+          },
+        },
+      },
+    },
+    '/payments': {
+      post: {
+        tags: ['Payments'],
+        summary: 'Create a Pix payment',
+        operationId: 'createPayment',
+        requestBody: {
+          required: true,
+          content: {
+            'application/json': {
+              schema: {
+                $ref: '#/components/schemas/CreatePaymentRequest',
+              },
+              example: {
+                amountInCents: 3990,
+                reference: 'order-123',
+              },
+            },
+          },
+        },
+        responses: {
+          '201': {
+            description: 'Payment created',
+            content: {
+              'application/json': {
+                schema: {
+                  $ref: '#/components/schemas/Payment',
+                },
+                example: {
+                  id: '74dd5f87-b96c-4e4b-8793-b8d67947f044',
+                  amountInCents: 3990,
+                  currency: 'BRL',
+                  method: 'pix',
+                  reference: 'order-123',
+                  status: 'pending',
+                  providerPaymentId: 'payments_123',
+                  pixCode: 'pix-code-123',
+                  createdAt: '2026-12-03T20:00:00.000Z',
+                  updatedAt: '2026-12-03T20:00:01.000Z',
+                },
+              },
+            },
+          },
+          '400': {
+            description: 'Invalid request or payment data',
+            content: {
+              'application/json': {
+                schema: {
+                  $ref: '#/components/schemas/ErrorResponse',
+                },
+                examples: {
+                  invalidRequest: {
+                    summary: 'Invalid request body',
+                    value: {
+                      error: 'invalid_request',
+                      message:
+                        'amountInCents must be a number and reference must be a string',
+                    },
+                  },
+                  invalidPayment: {
+                    summary: 'Invalid payment',
+                    value: {
+                      error: 'invalid_payment',
+                      message: 'Payment amount must be a positive integer',
+                    },
+                  },
+                },
+              },
+            },
+          },
+          '500': {
+            $ref: '#/components/responses/InternalServerError',
+          },
+          '502': {
+            description: 'Payment gateway failure',
+            content: {
+              'application/json': {
+                schema: {
+                  $ref: '#/components/schemas/ErrorResponse',
+                },
+                example: {
+                  error: 'gateway_unavailable',
+                  message: 'Unable to reach Juntos Se Faz gateway',
+                },
+              },
+            },
+          },
+        },
+      },
+    },
+    '/payments/{id}': {
+      get: {
+        tags: ['Payments'],
+        summary: 'Get a payment by id',
+        operationId: 'getPayment',
+        parameters: [
+          {
+            name: 'id',
+            in: 'path',
+            required: true,
+            description: 'Payment identifier',
+            schema: {
+              type: 'string',
+              format: 'uuid',
+            },
+            example: '74dd5f87-b96c-4e4b-8793-b8d67947f044',
+          },
+        ],
+        responses: {
+          '200': {
+            description: 'Payment found',
+            content: {
+              'application/json': {
+                schema: {
+                  $ref: '#/components/schemas/Payment',
+                },
+                example: {
+                  id: '74dd5f87-b96c-4e4b-8793-b8d67947f044',
+                  amountInCents: 3990,
+                  currency: 'BRL',
+                  method: 'pix',
+                  reference: 'order-123',
+                  status: 'approved',
+                  providerPaymentId: 'payments_123',
+                  pixCode: 'pix-code-123',
+                  createdAt: '2026-12-03T20:00:00.000Z',
+                  updatedAt: '2026-12-03T20:00:01.000Z',
+                },
+              },
+            },
+          },
+          '400': {
+            description: 'Invalid payment identifier',
+            content: {
+              'application/json': {
+                schema: {
+                  $ref: '#/components/schemas/ErrorResponse',
+                },
+                example: {
+                  error: 'invalid_payment_id',
+                  message: 'Payment id must be a valid UUID',
+                },
+              },
+            },
+          },
+          '404': {
+            description: 'Payment not found',
+            content: {
+              'application/json': {
+                schema: {
+                  $ref: '#/components/schemas/ErrorResponse',
+                },
+                example: {
+                  error: 'payment_not_found',
+                  message:
+                    'Payment not found: 74dd5f87-b96c-4e4b-8793-b8d67947f044',
+                },
+              },
+            },
+          },
+          '500': {
+            $ref: '#/components/responses/InternalServerError',
+          },
+        },
+      },
+    },
+  },
+  components: {
+    schemas: {
+      HealthResponse: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['status'],
+        properties: {
+          status: {
+            type: 'string',
+            enum: ['ok'],
+          },
+        },
+      },
+      CreatePaymentRequest: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['amountInCents', 'reference'],
+        properties: {
+          amountInCents: {
+            type: 'integer',
+            minimum: 1,
+            description: 'Payment amount in cents',
+            example: 3990,
+          },
+          reference: {
+            type: 'string',
+            minLength: 1,
+            maxLength: 255,
+            description: 'External payment reference',
+            example: 'order-123',
+          },
+        },
+      },
+      Payment: {
+        type: 'object',
+        additionalProperties: false,
+        required: [
+          'id',
+          'amountInCents',
+          'currency',
+          'method',
+          'reference',
+          'status',
+          'createdAt',
+          'updatedAt',
+        ],
+        properties: {
+          id: {
+            type: 'string',
+            format: 'uuid',
+          },
+          amountInCents: {
+            type: 'integer',
+            minimum: 1,
+          },
+          currency: {
+            type: 'string',
+            enum: ['BRL'],
+          },
+          method: {
+            type: 'string',
+            enum: ['pix'],
+          },
+          reference: {
+            type: 'string',
+            maxLength: 255,
+          },
+          status: {
+            type: 'string',
+            enum: ['pending', 'approved', 'declined', 'failed'],
+          },
+          providerPaymentId: {
+            type: 'string',
+          },
+          pixCode: {
+            type: 'string',
+          },
+          failureCode: {
+            type: 'string',
+          },
+          failureMessage: {
+            type: 'string',
+          },
+          createdAt: {
+            type: 'string',
+            format: 'date-time',
+          },
+          updatedAt: {
+            type: 'string',
+            format: 'date-time',
+          },
+        },
+      },
+      ErrorResponse: {
+        type: 'object',
+        additionalProperties: false,
+        required: ['error', 'message'],
+        properties: {
+          error: {
+            type: 'string',
+          },
+          message: {
+            type: 'string',
+          },
+        },
+      },
+    },
+    responses: {
+      InternalServerError: {
+        description: 'Unexpected internal error',
+        content: {
+          'application/json': {
+            schema: {
+              $ref: '#/components/schemas/ErrorResponse',
+            },
+            example: {
+              error: 'internal_server_error',
+              message: 'An unexpected error occurred',
+            },
+          },
+        },
+      },
+    },
+  },
+};
