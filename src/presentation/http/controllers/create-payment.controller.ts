@@ -5,6 +5,9 @@ import type {
   CreatePaymentOutput,
 } from '../../../application/use-cases/create-payment';
 
+const UUID_PATTERN =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+
 export interface CreatePaymentExecutor {
   execute(input: CreatePaymentInput): Promise<CreatePaymentOutput>;
 }
@@ -13,6 +16,15 @@ export class CreatePaymentController {
   constructor(private readonly createPaymentUseCase: CreatePaymentExecutor) {}
 
   handle = async (request: Request, response: Response): Promise<Response> => {
+    const idempotencyKey = request.get('Idempotency-Key');
+
+    if (idempotencyKey === undefined || !UUID_PATTERN.test(idempotencyKey)) {
+      return response.status(400).json({
+        error: 'invalid_idempotency_key',
+        message: 'Idempotency-Key must be a valid UUID',
+      });
+    }
+
     const body: unknown = request.body;
 
     if (
@@ -28,6 +40,7 @@ export class CreatePaymentController {
     }
 
     const payment = await this.createPaymentUseCase.execute({
+      idempotencyKey,
       amountInCents: body.amountInCents,
       reference: body.reference,
     });

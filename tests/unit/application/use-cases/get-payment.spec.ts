@@ -16,6 +16,7 @@ describe('GetPaymentUseCase', () => {
       create: vi.fn(),
       update: vi.fn(),
       findById: vi.fn(),
+      findByIdempotencyKey: vi.fn(),
     };
 
     sut = new GetPaymentUseCase(paymentRepository);
@@ -27,6 +28,7 @@ describe('GetPaymentUseCase', () => {
 
     const payment = Payment.restore({
       id: '74dd5f87-b96c-4e4b-8793-b8d67947f044',
+      idempotencyKey: '0ac9af1e-d972-4db1-a508-3c33d46faf17',
       amountInCents: 3990,
       currency: 'BRL',
       method: PaymentMethod.PIX,

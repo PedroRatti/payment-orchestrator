@@ -3,13 +3,16 @@ import type { Server } from 'node:http';
 import type { Express } from 'express';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { IdempotencyConflictError } from '../../../../src/application/errors/idempotency-conflict-error';
 import { PaymentGatewayError } from '../../../../src/application/errors/payment-gateway-error';
-import type { CreatePaymentExecutor } from '../../../../src/presentation/http/controllers/create-payment.controller';
-import type { GetPaymentExecutor } from '../../../../src/presentation/http/controllers/get-payment.controller';
 import { InvalidPaymentError } from '../../../../src/domain/errors/invalid-payment-error';
 import { PaymentMethod } from '../../../../src/domain/enums/payment-method';
 import { PaymentStatus } from '../../../../src/domain/enums/payment-status';
 import { createApp } from '../../../../src/main/app';
+import type { CreatePaymentExecutor } from '../../../../src/presentation/http/controllers/create-payment.controller';
+import type { GetPaymentExecutor } from '../../../../src/presentation/http/controllers/get-payment.controller';
+
+const DEFAULT_IDEMPOTENCY_KEY = '0ac9af1e-d972-4db1-a508-3c33d46faf17';
 
 interface HttpResult {
   status: number;
@@ -61,6 +64,7 @@ describe('POST /payments', () => {
     expect(result.status).toBe(201);
 
     expect(createPaymentUseCase.execute).toHaveBeenCalledWith({
+      idempotencyKey: DEFAULT_IDEMPOTENCY_KEY,
       amountInCents: 3990,
       reference: 'order-123',
     });
@@ -77,6 +81,46 @@ describe('POST /payments', () => {
       createdAt: '2026-12-03T20:00:00.000Z',
       updatedAt: '2026-12-03T20:00:01.000Z',
     });
+  });
+
+  it('requires an idempotency key', async () => {
+    const result = await postJson(
+      app,
+      '/payments',
+      {
+        amountInCents: 3990,
+        reference: 'order-123',
+      },
+      null,
+    );
+
+    expect(result.status).toBe(400);
+    expect(result.body).toEqual({
+      error: 'invalid_idempotency_key',
+      message: 'Idempotency-Key must be a valid UUID',
+    });
+
+    expect(createPaymentUseCase.execute).not.toHaveBeenCalled();
+  });
+
+  it('rejects an invalid idempotency key', async () => {
+    const result = await postJson(
+      app,
+      '/payments',
+      {
+        amountInCents: 3990,
+        reference: 'order-123',
+      },
+      'invalid-key',
+    );
+
+    expect(result.status).toBe(400);
+    expect(result.body).toEqual({
+      error: 'invalid_idempotency_key',
+      message: 'Idempotency-Key must be a valid UUID',
+    });
+
+    expect(createPaymentUseCase.execute).not.toHaveBeenCalled();
   });
 
   it('rejects a request with an invalid body', async () => {
@@ -110,6 +154,23 @@ describe('POST /payments', () => {
     });
   });
 
+  it('maps an idempotency conflict to HTTP 409', async () => {
+    vi.mocked(createPaymentUseCase.execute).mockRejectedValue(
+      new IdempotencyConflictError(DEFAULT_IDEMPOTENCY_KEY),
+    );
+
+    const result = await postJson(app, '/payments', {
+      amountInCents: 4990,
+      reference: 'order-123',
+    });
+
+    expect(result.status).toBe(409);
+    expect(result.body).toEqual({
+      error: 'idempotency_conflict',
+      message: 'Idempotency key was already used with different payment data',
+    });
+  });
+
   it('maps a gateway error to HTTP 502', async () => {
     vi.mocked(createPaymentUseCase.execute).mockRejectedValue(
       new PaymentGatewayError(
@@ -135,6 +196,7 @@ async function postJson(
   app: Express,
   path: string,
   body: unknown,
+  idempotencyKey: string | null = DEFAULT_IDEMPOTENCY_KEY,
 ): Promise<HttpResult> {
   const server = await startServer(app);
 
@@ -149,6 +211,9 @@ async function postJson(
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
+        ...(idempotencyKey !== null
+          ? { 'Idempotency-Key': idempotencyKey }
+          : {}),
       },
       body: JSON.stringify(body),
     });

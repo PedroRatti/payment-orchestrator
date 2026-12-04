@@ -21,6 +21,7 @@ enum PaymentStatus {
 
 model Payment {
   id                String        @id @db.Uuid
+  idempotencyKey    String       @unique @map("idempotency_key") @db.Uuid
   amountInCents     Int           @map("amount_in_cents")
   currency          String        @default("BRL") @db.Char(3)
   method            PaymentMethod @default(PIX)

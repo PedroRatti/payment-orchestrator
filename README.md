@@ -222,6 +222,7 @@ O servidor exige que as variáveis `DATABASE_URL` e `JUNTOS_SE_FAZ_API_TOKEN` es
 ```http
 POST /payments
 Content-Type: application/json
+Idempotency-Key: 0ac9af1e-d972-4db1-a508-3c33d46faf17
 ```
 
 ```json
@@ -230,6 +231,8 @@ Content-Type: application/json
   "reference": "order-123"
 }
 ```
+
+O header `Idempotency-Key` é obrigatório e deve conter um UUID único por intenção de pagamento. A mesma chave deve ser reutilizada somente ao repetir a mesma operação.
 
 ### Consultar pagamento
 

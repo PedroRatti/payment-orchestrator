@@ -50,6 +50,20 @@ export const openApiDocument = {
         tags: ['Payments'],
         summary: 'Create a Pix payment',
         operationId: 'createPayment',
+        parameters: [
+          {
+            name: 'Idempotency-Key',
+            in: 'header',
+            required: true,
+            description:
+              'Unique UUID identifying the payment creation operation',
+            schema: {
+              type: 'string',
+              format: 'uuid',
+            },
+            example: '0ac9af1e-d972-4db1-a508-3c33d46faf17',
+          },
+        ],
         requestBody: {
           required: true,
           content: {
@@ -66,7 +80,7 @@ export const openApiDocument = {
         },
         responses: {
           '201': {
-            description: 'Payment created',
+            description: 'Payment created or previously processed',
             content: {
               'application/json': {
                 schema: {
@@ -88,13 +102,20 @@ export const openApiDocument = {
             },
           },
           '400': {
-            description: 'Invalid request or payment data',
+            description: 'Invalid request, idempotency key or payment data',
             content: {
               'application/json': {
                 schema: {
                   $ref: '#/components/schemas/ErrorResponse',
                 },
                 examples: {
+                  invalidIdempotencyKey: {
+                    summary: 'Missing or invalid idempotency key',
+                    value: {
+                      error: 'invalid_idempotency_key',
+                      message: 'Idempotency-Key must be a valid UUID',
+                    },
+                  },
                   invalidRequest: {
                     summary: 'Invalid request body',
                     value: {
@@ -110,6 +131,22 @@ export const openApiDocument = {
                       message: 'Payment amount must be a positive integer',
                     },
                   },
+                },
+              },
+            },
+          },
+          '409': {
+            description:
+              'Idempotency key was already used with different payment data',
+            content: {
+              'application/json': {
+                schema: {
+                  $ref: '#/components/schemas/ErrorResponse',
+                },
+                example: {
+                  error: 'idempotency_conflict',
+                  message:
+                    'Idempotency key was already used with different payment data',
                 },
               },
             },

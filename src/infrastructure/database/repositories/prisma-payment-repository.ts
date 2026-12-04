@@ -35,4 +35,18 @@ export class PrismaPaymentRepository implements PaymentRepository {
 
     return PrismaPaymentMapper.toDomain(payment);
   }
+
+  async findByIdempotencyKey(idempotencyKey: string): Promise<Payment | null> {
+    const payment = await this.database.payment.findUnique({
+      where: {
+        idempotencyKey,
+      },
+    });
+
+    if (payment === null) {
+      return null;
+    }
+
+    return PrismaPaymentMapper.toDomain(payment);
+  }
 }

@@ -4,9 +4,9 @@ import type { Express } from 'express';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { createApp } from '../../../../src/main/app';
-import { openApiDocument } from '../../../../src/presentation/http/docs/openapi';
 import type { CreatePaymentExecutor } from '../../../../src/presentation/http/controllers/create-payment.controller';
 import type { GetPaymentExecutor } from '../../../../src/presentation/http/controllers/get-payment.controller';
+import { openApiDocument } from '../../../../src/presentation/http/docs/openapi';
 
 describe('API documentation', () => {
   let app: Express;
@@ -45,6 +45,20 @@ describe('API documentation', () => {
     expect(openApiDocument.paths['/health'].get).toBeDefined();
     expect(openApiDocument.paths['/payments'].post).toBeDefined();
     expect(openApiDocument.paths['/payments/{id}'].get).toBeDefined();
+
+    const createPaymentOperation = openApiDocument.paths['/payments'].post;
+
+    expect(createPaymentOperation.parameters).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          name: 'Idempotency-Key',
+          in: 'header',
+          required: true,
+        }),
+      ]),
+    );
+
+    expect(createPaymentOperation.responses['409']).toBeDefined();
   });
 });
 

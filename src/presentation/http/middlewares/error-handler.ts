@@ -3,6 +3,7 @@ import type { NextFunction, Request, Response } from 'express';
 import { PaymentGatewayError } from '../../../application/errors/payment-gateway-error';
 import { PaymentNotFoundError } from '../../../application/errors/payment-not-found-error';
 import { InvalidPaymentError } from '../../../domain/errors/invalid-payment-error';
+import { IdempotencyConflictError } from '../../../application/errors/idempotency-conflict-error';
 
 export function errorHandler(
   error: unknown,
@@ -25,6 +26,13 @@ export function errorHandler(
   if (error instanceof PaymentNotFoundError) {
     return response.status(404).json({
       error: 'payment_not_found',
+      message: error.message,
+    });
+  }
+
+  if (error instanceof IdempotencyConflictError) {
+    return response.status(409).json({
+      error: 'idempotency_conflict',
       message: error.message,
     });
   }

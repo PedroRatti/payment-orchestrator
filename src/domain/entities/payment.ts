@@ -6,14 +6,18 @@ import { InvalidPaymentError } from '../errors/invalid-payment-error';
 import { InvalidPaymentStatusTransitionError } from '../errors/invalid-payment-status-transition-error';
 
 const MAX_REFERENCE_LENGTH = 255;
+const UUID_PATTERN =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
 export interface CreatePaymentProps {
+  idempotencyKey: string;
   amountInCents: number;
   reference: string;
 }
 
 export interface PaymentProps {
   id: string;
+  idempotencyKey: string;
   amountInCents: number;
   currency: 'BRL';
   method: PaymentMethod;
@@ -31,8 +35,10 @@ export class Payment {
   private constructor(private readonly props: PaymentProps) {}
 
   static create(input: CreatePaymentProps): Payment {
+    const idempotencyKey = input.idempotencyKey.trim();
     const reference = input.reference.trim();
 
+    Payment.validateIdempotencyKey(idempotencyKey);
     Payment.validateAmount(input.amountInCents);
     Payment.validateReference(reference);
 
@@ -40,6 +46,7 @@ export class Payment {
 
     return new Payment({
       id: randomUUID(),
+      idempotencyKey,
       amountInCents: input.amountInCents,
       currency: 'BRL',
       method: PaymentMethod.PIX,
@@ -51,6 +58,7 @@ export class Payment {
   }
 
   static restore(props: PaymentProps): Payment {
+    Payment.validateIdempotencyKey(props.idempotencyKey);
     Payment.validateAmount(props.amountInCents);
     Payment.validateReference(props.reference);
 
@@ -109,6 +117,10 @@ export class Payment {
     return this.props.id;
   }
 
+  get idempotencyKey(): string {
+    return this.props.idempotencyKey;
+  }
+
   get amountInCents(): number {
     return this.props.amountInCents;
   }
@@ -157,6 +169,14 @@ export class Payment {
     if (!Number.isSafeInteger(amountInCents) || amountInCents <= 0) {
       throw new InvalidPaymentError(
         'Payment amount must be a positive integer',
+      );
+    }
+  }
+
+  private static validateIdempotencyKey(idempotencyKey: string): void {
+    if (!UUID_PATTERN.test(idempotencyKey)) {
+      throw new InvalidPaymentError(
+        'Payment idempotency key must be a valid UUID',
       );
     }
   }

@@ -11,6 +11,7 @@ export class PrismaPaymentMapper {
   static toCreateInput(payment: DomainPayment): Prisma.PaymentCreateInput {
     return {
       id: payment.id,
+      idempotencyKey: payment.idempotencyKey,
       amountInCents: payment.amountInCents,
       currency: payment.currency,
       method: this.toPrismaMethod(payment.method),
@@ -39,6 +40,7 @@ export class PrismaPaymentMapper {
   static toDomain(payment: PrismaPaymentModel): DomainPayment {
     return DomainPayment.restore({
       id: payment.id,
+      idempotencyKey: payment.idempotencyKey,
       amountInCents: payment.amountInCents,
       currency: this.toDomainCurrency(payment.currency),
       method: this.toDomainMethod(payment.method),

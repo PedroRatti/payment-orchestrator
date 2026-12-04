@@ -1,3 +1,4 @@
+import { IdempotencyConflictError } from '../errors/idempotency-conflict-error';
 import { PaymentGatewayError } from '../errors/payment-gateway-error';
 import type { PaymentGateway } from '../ports/payment-gateway';
 import type { PaymentRepository } from '../ports/payment-repository';
@@ -6,6 +7,7 @@ import { PaymentMethod } from '../../domain/enums/payment-method';
 import { PaymentStatus } from '../../domain/enums/payment-status';
 
 export interface CreatePaymentInput {
+  idempotencyKey: string;
   amountInCents: number;
   reference: string;
 }
@@ -32,7 +34,21 @@ export class CreatePaymentUseCase {
   ) {}
 
   async execute(input: CreatePaymentInput): Promise<CreatePaymentOutput> {
-    const payment = Payment.create(input);
+    const idempotencyKey = input.idempotencyKey.trim();
+
+    const payment = Payment.create({
+      idempotencyKey,
+      amountInCents: input.amountInCents,
+      reference: input.reference,
+    });
+
+    const existingPayment =
+      await this.paymentRepository.findByIdempotencyKey(idempotencyKey);
+
+    if (existingPayment !== null) {
+      this.ensureSamePayment(existingPayment, payment);
+      return this.toOutput(existingPayment);
+    }
 
     await this.paymentRepository.create(payment);
 
@@ -82,6 +98,20 @@ export class CreatePaymentUseCase {
       }
 
       throw error;
+    }
+  }
+
+  private ensureSamePayment(
+    existingPayment: Payment,
+    requestedPayment: Payment,
+  ): void {
+    if (
+      existingPayment.amountInCents !== requestedPayment.amountInCents ||
+      existingPayment.reference !== requestedPayment.reference ||
+      existingPayment.currency !== requestedPayment.currency ||
+      existingPayment.method !== requestedPayment.method
+    ) {
+      throw new IdempotencyConflictError(requestedPayment.idempotencyKey);
     }
   }
 
