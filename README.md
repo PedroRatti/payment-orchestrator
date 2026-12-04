@@ -1,0 +1,359 @@
+# Payment Orchestrator
+
+API back-end para criação e consulta de pagamentos Pix, integrada ao ambiente de testes do gateway Juntos Se Faz.
+
+O projeto foi desenvolvido como parte de um desafio técnico para demonstrar organização de código, integração com serviços externos, persistência de dados, validação, tratamento de erros e documentação de APIs.
+
+## Funcionalidades
+
+- Criação de pagamentos Pix.
+- Consulta de pagamentos pelo identificador.
+- Integração com o gateway Juntos Se Faz.
+- Persistência de pagamentos no PostgreSQL.
+- Controle dos estados do pagamento.
+- Tratamento centralizado de erros.
+- Documentação OpenAPI com Swagger UI.
+- Testes unitários e de integração.
+
+## Tecnologias
+
+- Node.js 24
+- TypeScript
+- Express 5
+- Prisma ORM
+- PostgreSQL
+- Docker Compose
+- Vitest
+- Swagger UI
+- ESLint
+- Prettier
+
+## Arquitetura
+
+O projeto utiliza princípios de Clean Architecture, separando regras de negócio, casos de uso, contratos e detalhes de infraestrutura.
+
+```text
+src/
+├── domain/
+│   ├── entities/
+│   ├── enums/
+│   └── errors/
+├── application/
+│   ├── errors/
+│   ├── ports/
+│   └── use-cases/
+├── infrastructure/
+│   ├── database/
+│   └── gateways/
+├── presentation/
+│   └── http/
+│       ├── controllers/
+│       ├── docs/
+│       ├── middlewares/
+│       └── routes/
+└── main/
+```
+
+### Responsabilidades
+
+- `domain`: entidades, regras de negócio e erros de domínio.
+- `application`: casos de uso e portas que definem os contratos da aplicação.
+- `infrastructure`: implementações do Prisma e do gateway de pagamento.
+- `presentation`: controllers, rotas, documentação e tratamento HTTP.
+- `main`: composição e inicialização das dependências.
+
+As camadas internas não dependem das implementações de infraestrutura.
+
+## Fluxo de criação de pagamento
+
+```text
+POST /payments
+    → CreatePaymentController
+    → CreatePaymentUseCase
+    → PrismaPaymentRepository
+    → JuntosSeFazPaymentGateway
+    → atualização do pagamento
+    → resposta HTTP
+```
+
+O pagamento é inicialmente persistido com status `pending`. Depois da chamada ao gateway, os dados retornados pelo provedor e o status final são atualizados no banco.
+
+Os estados atualmente suportados são:
+
+- `pending`
+- `approved`
+- `declined`
+- `failed`
+
+O MVP suporta somente pagamentos Pix em BRL.
+
+## Pré-requisitos
+
+Antes de iniciar, instale:
+
+- Node.js 24 ou superior.
+- npm.
+- Docker com Docker Compose.
+- Git.
+
+A versão esperada do Node está definida no arquivo `.nvmrc`.
+
+Se estiver utilizando um gerenciador de versões compatível:
+
+```bash
+nvm use
+```
+
+## Instalação
+
+Clone o repositório:
+
+```bash
+git clone https://github.com/PedroRatti/payment-orchestrator
+cd payment-orchestrator
+```
+
+Instale as dependências:
+
+```bash
+npm ci
+```
+
+## Variáveis de ambiente
+
+Crie o arquivo `.env` a partir do exemplo disponível no repositório.
+
+Linux ou macOS:
+
+```bash
+cp .env.example .env
+```
+
+PowerShell:
+
+```powershell
+Copy-Item .env.example .env
+```
+
+Variáveis disponíveis:
+
+| Variável                  | Descrição                   | Exemplo                                                                            |
+| ------------------------- | --------------------------- | ---------------------------------------------------------------------------------- |
+| `PORT`                    | Porta da API HTTP           | `3000`                                                                             |
+| `POSTGRES_DB`             | Nome do banco PostgreSQL    | `payment_orchestrator`                                                             |
+| `POSTGRES_USER`           | Usuário do PostgreSQL       | `postgres`                                                                         |
+| `POSTGRES_PASSWORD`       | Senha do PostgreSQL local   | `postgres`                                                                         |
+| `POSTGRES_PORT`           | Porta local do PostgreSQL   | `5432`                                                                             |
+| `DATABASE_URL`            | URL utilizada pelo Prisma   | `postgresql://postgres:postgres@localhost:5432/payment_orchestrator?schema=public` |
+| `JUNTOS_SE_FAZ_BASE_URL`  | URL base do gateway         | `https://www.juntosefaz.com.br/gateway/api/v1`                                     |
+| `JUNTOS_SE_FAZ_API_TOKEN` | Token do ambiente de testes | fornecido pelo gateway                                                             |
+
+Preencha `JUNTOS_SE_FAZ_API_TOKEN` com um token válido do ambiente de testes.
+
+Não publique o arquivo `.env` nem credenciais reais no repositório.
+
+## Banco de dados
+
+Inicie o PostgreSQL:
+
+```bash
+docker compose up -d
+```
+
+Confira o estado dos containers:
+
+```bash
+docker compose ps
+```
+
+Gere o Prisma Client:
+
+```bash
+npm run prisma:generate
+```
+
+Aplique as migrations:
+
+```bash
+npm run db:migrate
+```
+
+Confira o estado das migrations:
+
+```bash
+npm run db:status
+```
+
+Para encerrar os containers:
+
+```bash
+docker compose down
+```
+
+O volume do PostgreSQL é preservado por padrão. Para removê-lo, utilize `docker compose down --volumes` somente quando quiser apagar os dados locais.
+
+## Executando a API
+
+Inicie em modo de desenvolvimento:
+
+```bash
+npm run dev
+```
+
+A API ficará disponível, por padrão, em:
+
+```text
+http://localhost:3000
+```
+
+O servidor exige que as variáveis `DATABASE_URL` e `JUNTOS_SE_FAZ_API_TOKEN` estejam configuradas.
+
+## Endpoints
+
+| Método | Rota            | Descrição                                |
+| ------ | --------------- | ---------------------------------------- |
+| `GET`  | `/health`       | Verifica a disponibilidade da aplicação  |
+| `POST` | `/payments`     | Cria um pagamento Pix                    |
+| `GET`  | `/payments/:id` | Consulta um pagamento pelo identificador |
+| `GET`  | `/docs/`        | Exibe o Swagger UI                       |
+
+### Criar pagamento
+
+```http
+POST /payments
+Content-Type: application/json
+```
+
+```json
+{
+  "amountInCents": 3990,
+  "reference": "order-123"
+}
+```
+
+### Consultar pagamento
+
+```http
+GET /payments/74dd5f87-b96c-4e4b-8793-b8d67947f044
+```
+
+## Swagger UI
+
+Com a aplicação em execução, acesse:
+
+```text
+http://localhost:3000/docs/
+```
+
+O Swagger UI apresenta os endpoints, parâmetros, schemas, exemplos e códigos HTTP. A interface também permite executar requisições contra a API local utilizando o botão **Try it out**.
+
+## Testes
+
+Execute os testes unitários:
+
+```bash
+npm test
+```
+
+Execute os testes de integração:
+
+```bash
+npm run test:integration
+```
+
+Os testes de integração utilizam o banco configurado em `DATABASE_URL` e removem os registros da tabela de pagamentos durante a preparação dos cenários. Utilize somente um banco local ou descartável para executá-los.
+
+Execute todos os testes:
+
+```bash
+npm run test:all
+```
+
+Execute em modo de observação:
+
+```bash
+npm run test:watch
+```
+
+## Qualidade do código
+
+Verifique os tipos:
+
+```bash
+npm run typecheck
+```
+
+Execute o lint:
+
+```bash
+npm run lint
+```
+
+Confira a formatação:
+
+```bash
+npm run format:check
+```
+
+Aplique a formatação:
+
+```bash
+npm run format
+```
+
+## Build
+
+Gere o Prisma Client e compile a aplicação:
+
+```bash
+npm run build
+```
+
+Execute o build:
+
+```bash
+npm start
+```
+
+## Integração de pagamento
+
+A integração escolhida foi o gateway Juntos Se Faz em ambiente de testes.
+
+A implementação do gateway está isolada atrás da porta `PaymentGateway`. Dessa forma, os casos de uso não dependem diretamente do cliente HTTP ou de detalhes específicos do provedor.
+
+A integração envia:
+
+- valor do pagamento;
+- moeda BRL;
+- método Pix;
+- referência externa.
+
+A resposta do gateway é convertida para os estados e dados utilizados pelo domínio da aplicação.
+
+## Tratamento de erros
+
+A API utiliza um middleware global para converter erros conhecidos em respostas HTTP consistentes.
+
+| Situação                        | Status HTTP                 |
+| ------------------------------- | --------------------------- |
+| Corpo ou identificador inválido | `400 Bad Request`           |
+| Pagamento inválido              | `400 Bad Request`           |
+| Pagamento não encontrado        | `404 Not Found`             |
+| Falha no gateway                | `502 Bad Gateway`           |
+| Erro inesperado                 | `500 Internal Server Error` |
+
+Erros inesperados não expõem detalhes internos na resposta.
+
+## Uso de inteligência artificial
+
+O OpenAI Codex foi utilizado como ferramenta de apoio durante o desenvolvimento para:
+
+- discutir decisões de arquitetura;
+- elaborar rascunhos de implementações;
+- sugerir casos de teste;
+- revisar escopo e consistência das alterações;
+- auxiliar na elaboração da documentação.
+
+O código sugerido foi revisado antes de ser incorporado ao projeto. As alterações foram validadas com testes automatizados, verificação de tipos, lint e formatação.
+
+A ferramenta foi utilizada como suporte. As decisões finais, a integração das alterações e a validação do funcionamento permaneceram sob responsabilidade do desenvolvedor.
