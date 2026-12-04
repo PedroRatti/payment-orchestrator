@@ -4,6 +4,7 @@ import type {
   PaymentHistoryRepository,
 } from '../../../application/ports/payment-history-repository';
 import type { PaymentRepository } from '../../../application/ports/payment-repository';
+import type { PaymentWebhookRepository } from '../../../application/ports/payment-webhook-repository';
 import type { Payment } from '../../../domain/entities/payment';
 import { PaymentStatus as DomainPaymentStatus } from '../../../domain/enums/payment-status';
 import type { Prisma, PrismaClient } from '../prisma/generated/client';
@@ -12,7 +13,10 @@ import { prisma } from '../prisma/prisma-client';
 import { PrismaPaymentMapper } from '../prisma/prisma-payment-mapper';
 
 export class PrismaPaymentRepository
-  implements PaymentRepository, PaymentHistoryRepository
+  implements
+    PaymentRepository,
+    PaymentHistoryRepository,
+    PaymentWebhookRepository
 {
   constructor(private readonly database: PrismaClient = prisma) {}
 
@@ -49,6 +53,22 @@ export class PrismaPaymentRepository
     const payment = await this.database.payment.findUnique({
       where: {
         idempotencyKey,
+      },
+    });
+
+    if (payment === null) {
+      return null;
+    }
+
+    return PrismaPaymentMapper.toDomain(payment);
+  }
+
+  async findByProviderPaymentId(
+    providerPaymentId: string,
+  ): Promise<Payment | null> {
+    const payment = await this.database.payment.findUnique({
+      where: {
+        providerPaymentId,
       },
     });
 

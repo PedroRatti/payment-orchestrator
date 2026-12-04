@@ -46,12 +46,14 @@ describe('API documentation', () => {
       '/health',
       '/payments',
       '/payments/{id}',
+      '/webhooks/stripe',
     ]);
 
     expect(openApiDocument.paths['/health'].get).toBeDefined();
     expect(openApiDocument.paths['/payments'].get).toBeDefined();
     expect(openApiDocument.paths['/payments'].post).toBeDefined();
     expect(openApiDocument.paths['/payments/{id}'].get).toBeDefined();
+    expect(openApiDocument.paths['/webhooks/stripe'].post).toBeDefined();
   });
 
   it('documents payment history filters', () => {
@@ -59,9 +61,18 @@ describe('API documentation', () => {
 
     expect(listPaymentsOperation.parameters).toEqual(
       expect.arrayContaining([
-        expect.objectContaining({ name: 'page', in: 'query' }),
-        expect.objectContaining({ name: 'limit', in: 'query' }),
-        expect.objectContaining({ name: 'status', in: 'query' }),
+        expect.objectContaining({
+          name: 'page',
+          in: 'query',
+        }),
+        expect.objectContaining({
+          name: 'limit',
+          in: 'query',
+        }),
+        expect.objectContaining({
+          name: 'status',
+          in: 'query',
+        }),
         expect.objectContaining({
           name: 'reference',
           in: 'query',
@@ -95,6 +106,23 @@ describe('API documentation', () => {
     );
 
     expect(createPaymentOperation.responses['409']).toBeDefined();
+  });
+
+  it('documents the signed Stripe webhook', () => {
+    const webhookOperation = openApiDocument.paths['/webhooks/stripe'].post;
+
+    expect(webhookOperation.parameters).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          name: 'Stripe-Signature',
+          in: 'header',
+          required: true,
+        }),
+      ]),
+    );
+
+    expect(webhookOperation.responses['200']).toBeDefined();
+    expect(webhookOperation.responses['400']).toBeDefined();
   });
 });
 

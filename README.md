@@ -12,6 +12,8 @@ O projeto foi desenvolvido como parte de um desafio técnico para demonstrar org
 - Histórico paginado de pagamentos.
 - Filtros por status, referência e período.
 - Idempotência obrigatória na criação.
+- Recebimento de webhooks assinados da Stripe.
+- Sincronização assíncrona do estado dos pagamentos.
 - Persistência no PostgreSQL.
 - Controle dos estados do pagamento.
 - Tratamento centralizado de erros.
@@ -71,7 +73,7 @@ src/
 - `presentation`: controllers, rotas, validação HTTP e OpenAPI.
 - `main`: composição e inicialização das dependências.
 
-As camadas internas não dependem diretamente do SDK da Stripe ou do Prisma. A integração externa fica atrás da porta `PaymentGateway`, e a persistência fica atrás das portas de repositório.
+As camadas internas não dependem diretamente do SDK da Stripe ou do Prisma. A integração externa fica atrás das portas `PaymentGateway` e `PaymentWebhookVerifier`, e a persistência fica atrás das portas de repositório.
 
 ## Fluxo de criação
 
@@ -97,6 +99,43 @@ O resultado do PaymentIntent é convertido para um dos estados da aplicação:
 
 O MVP suporta pagamentos com cartão em BRL no ambiente de teste da Stripe.
 
+## Fluxo do webhook
+
+```text
+POST /webhooks/stripe
+    → corpo bruto da requisição
+    → validação de Stripe-Signature
+    → StripeWebhookVerifier
+    → ProcessPaymentWebhookUseCase
+    → PrismaPaymentRepository
+    → atualização do pagamento
+    → resposta HTTP
+```
+
+Eventos processados:
+
+- `payment_intent.succeeded`;
+- `payment_intent.processing`;
+- `payment_intent.payment_failed`;
+- `payment_intent.canceled`.
+
+Mapeamento dos eventos:
+
+| Evento da Stripe                | Estado local |
+| ------------------------------- | ------------ |
+| `payment_intent.succeeded`      | `approved`   |
+| `payment_intent.processing`     | `pending`    |
+| `payment_intent.payment_failed` | `declined`   |
+| `payment_intent.canceled`       | `failed`     |
+
+O pagamento é localizado pelo `providerPaymentId`.
+
+Somente pagamentos em estado `pending` podem ser atualizados. Eventos repetidos ou incompatíveis com um estado terminal retornam sucesso sem alterar o registro.
+
+Eventos assinados de tipos não utilizados também retornam sucesso sem alterar pagamentos.
+
+Quando o PaymentIntent não corresponde a um pagamento local, a requisição é reconhecida sem exposição de informações internas.
+
 ## Segurança dos dados de cartão
 
 A API não recebe:
@@ -114,7 +153,7 @@ pm_card_visa
 
 Em uma aplicação com front-end, o PaymentMethod seria criado com Stripe.js ou Stripe Elements. Neste desafio exclusivamente back-end, os identificadores fornecidos pela Stripe são usados para demonstrar o fluxo em test mode.
 
-A chave secreta da Stripe é usada somente no servidor e nunca deve ser enviada ao cliente, registrada nos logs ou versionada.
+A chave secreta da Stripe e o segredo de assinatura do webhook são usados somente no servidor e nunca devem ser enviados ao cliente, registrados nos logs ou versionados.
 
 ## Pré-requisitos
 
@@ -124,7 +163,8 @@ Antes de iniciar, instale:
 - npm;
 - Docker com Docker Compose;
 - Git;
-- uma conta Stripe com acesso às chaves de teste.
+- uma conta Stripe com acesso às chaves de teste;
+- Stripe CLI para testar webhooks localmente.
 
 A versão esperada do Node está definida no arquivo `.nvmrc`.
 
@@ -165,9 +205,21 @@ A chave deve ser configurada somente no arquivo `.env` local:
 STRIPE_SECRET_KEY=sk_test_your_key_here
 ```
 
+Para testar webhooks localmente, a Stripe CLI fornecerá um segredo iniciado por:
+
+```text
+whsec_
+```
+
+Configure esse valor somente no `.env` local:
+
+```dotenv
+STRIPE_WEBHOOK_SECRET=whsec_your_local_secret
+```
+
 O arquivo `.env` é ignorado pelo Git.
 
-Não coloque uma chave real no `.env.example`, README, código-fonte, logs, issues ou commits.
+Não coloque chaves ou segredos reais no `.env.example`, README, código-fonte, logs, issues ou commits.
 
 ## Variáveis de ambiente
 
@@ -187,16 +239,19 @@ Copy-Item .env.example .env
 
 Variáveis disponíveis:
 
-| Variável            | Descrição                                | Exemplo                                                                            |
-| ------------------- | ---------------------------------------- | ---------------------------------------------------------------------------------- |
-| `PORT`              | Porta HTTP publicada no host             | `3000`                                                                             |
-| `LOG_LEVEL`         | Nível mínimo dos logs                    | `info`                                                                             |
-| `POSTGRES_DB`       | Nome do banco PostgreSQL                 | `payment_orchestrator`                                                             |
-| `POSTGRES_USER`     | Usuário do PostgreSQL                    | `postgres`                                                                         |
-| `POSTGRES_PASSWORD` | Senha do PostgreSQL local                | `postgres`                                                                         |
-| `POSTGRES_PORT`     | Porta local do PostgreSQL                | `5432`                                                                             |
-| `DATABASE_URL`      | URL utilizada pelo Prisma fora do Docker | `postgresql://postgres:postgres@localhost:5432/payment_orchestrator?schema=public` |
-| `STRIPE_SECRET_KEY` | Chave secreta do ambiente de teste       | `sk_test_...`                                                                      |
+| Variável                | Descrição                                | Exemplo                                                                            |
+| ----------------------- | ---------------------------------------- | ---------------------------------------------------------------------------------- |
+| `PORT`                  | Porta HTTP publicada no host             | `3000`                                                                             |
+| `LOG_LEVEL`             | Nível mínimo dos logs                    | `info`                                                                             |
+| `POSTGRES_DB`           | Nome do banco PostgreSQL                 | `payment_orchestrator`                                                             |
+| `POSTGRES_USER`         | Usuário do PostgreSQL                    | `postgres`                                                                         |
+| `POSTGRES_PASSWORD`     | Senha do PostgreSQL local                | `postgres`                                                                         |
+| `POSTGRES_PORT`         | Porta local do PostgreSQL                | `5432`                                                                             |
+| `DATABASE_URL`          | URL utilizada pelo Prisma fora do Docker | `postgresql://postgres:postgres@localhost:5432/payment_orchestrator?schema=public` |
+| `STRIPE_SECRET_KEY`     | Chave secreta do ambiente de teste       | `sk_test_...`                                                                      |
+| `STRIPE_WEBHOOK_SECRET` | Segredo de assinatura do webhook         | `whsec_...`                                                                        |
+
+O `.env.example` mantém os valores secretos vazios.
 
 ## Docker Compose
 
@@ -207,6 +262,8 @@ Construa a imagem e inicie os serviços:
 ```bash
 docker compose up --build -d
 ```
+
+`STRIPE_SECRET_KEY` e `STRIPE_WEBHOOK_SECRET` são encaminhados como variáveis de ambiente. Nenhuma credencial é incorporada à imagem.
 
 Confira o estado dos containers:
 
@@ -300,17 +357,20 @@ A API ficará disponível em:
 http://localhost:3000
 ```
 
-As variáveis `DATABASE_URL` e `STRIPE_SECRET_KEY` devem estar configuradas.
+As variáveis `DATABASE_URL`, `STRIPE_SECRET_KEY` e `STRIPE_WEBHOOK_SECRET` devem estar configuradas.
+
+Nenhuma migration adicional é necessária para o webhook. O campo `provider_payment_id` existente é único e permite localizar o pagamento pelo PaymentIntent.
 
 ## Endpoints
 
-| Método | Rota            | Descrição                                |
-| ------ | --------------- | ---------------------------------------- |
-| `GET`  | `/health`       | Verifica a disponibilidade da aplicação  |
-| `GET`  | `/payments`     | Lista o histórico de pagamentos          |
-| `POST` | `/payments`     | Cria um pagamento com cartão             |
-| `GET`  | `/payments/:id` | Consulta um pagamento pelo identificador |
-| `GET`  | `/docs/`        | Exibe o Swagger UI                       |
+| Método | Rota               | Descrição                                |
+| ------ | ------------------ | ---------------------------------------- |
+| `GET`  | `/health`          | Verifica a disponibilidade da aplicação  |
+| `GET`  | `/payments`        | Lista o histórico de pagamentos          |
+| `POST` | `/payments`        | Cria um pagamento com cartão             |
+| `GET`  | `/payments/:id`    | Consulta um pagamento pelo identificador |
+| `POST` | `/webhooks/stripe` | Recebe eventos assinados da Stripe       |
+| `GET`  | `/docs/`           | Exibe o Swagger UI                       |
 
 ## Criar um pagamento
 
@@ -427,6 +487,76 @@ Os pagamentos são ordenados por `createdAt` do mais recente para o mais antigo.
 
 A contagem e a consulta da página são executadas na mesma transação do banco.
 
+## Webhook da Stripe
+
+O endpoint recebe eventos em:
+
+```http
+POST /webhooks/stripe
+```
+
+O header `Stripe-Signature` é obrigatório.
+
+A assinatura é validada contra o corpo bruto original da requisição usando `STRIPE_WEBHOOK_SECRET`.
+
+Requisições sem assinatura válida retornam:
+
+```http
+400 Bad Request
+```
+
+```json
+{
+  "error": "invalid_webhook_signature",
+  "message": "Stripe webhook signature is invalid"
+}
+```
+
+Eventos autenticados são reconhecidos com:
+
+```json
+{
+  "received": true
+}
+```
+
+## Testar o webhook com Stripe CLI
+
+Autentique a CLI:
+
+```bash
+stripe login
+```
+
+Inicie o encaminhamento dos eventos suportados:
+
+```bash
+stripe listen \
+  --events payment_intent.succeeded,payment_intent.processing,payment_intent.payment_failed,payment_intent.canceled \
+  --forward-to localhost:3000/webhooks/stripe
+```
+
+No PowerShell:
+
+```powershell
+stripe listen --events payment_intent.succeeded,payment_intent.processing,payment_intent.payment_failed,payment_intent.canceled --forward-to localhost:3000/webhooks/stripe
+```
+
+A CLI exibirá um segredo iniciado por `whsec_`. Configure esse valor como `STRIPE_WEBHOOK_SECRET` no `.env` e reinicie a aplicação.
+
+Exemplos de eventos:
+
+```bash
+stripe trigger payment_intent.succeeded
+stripe trigger payment_intent.processing
+stripe trigger payment_intent.payment_failed
+stripe trigger payment_intent.canceled
+```
+
+Eventos criados diretamente por `stripe trigger` podem utilizar PaymentIntents que não existem no banco local. Nessa situação, a API retorna sucesso sem alterar pagamentos.
+
+Para observar a sincronização, utilize um PaymentIntent criado pelo `POST /payments` e acompanhe os eventos encaminhados pela Stripe CLI.
+
 ## Swagger UI
 
 Com a aplicação em execução, acesse:
@@ -442,7 +572,8 @@ O Swagger UI documenta:
 - headers;
 - schemas;
 - exemplos;
-- códigos de resposta.
+- códigos de resposta;
+- assinatura e respostas do webhook.
 
 A interface permite executar requisições locais com o botão **Try it out**.
 
@@ -461,7 +592,7 @@ A aplicação envia:
 - identificador local nos metadados;
 - chave de idempotência.
 
-Conversão de estados:
+Conversão de estados durante a criação:
 
 | Stripe                    | Aplicação  |
 | ------------------------- | ---------- |
@@ -473,7 +604,9 @@ Conversão de estados:
 | `requires_payment_method` | `declined` |
 | `canceled`                | `failed`   |
 
-Esta versão não implementa webhooks. Estados assíncronos permanecem como `pending` até uma futura sincronização.
+A validação do webhook está isolada em `StripeWebhookVerifier`, atrás da porta `PaymentWebhookVerifier`.
+
+O caso de uso recebe somente um evento normalizado e não depende diretamente do SDK da Stripe.
 
 ## Tratamento de erros
 
@@ -483,13 +616,15 @@ O middleware global converte erros conhecidos em respostas HTTP consistentes.
 | -------------------------------- | --------------------------- |
 | Corpo ou identificador inválido  | `400 Bad Request`           |
 | PaymentMethod inválido           | `400 Bad Request`           |
-| Pagamento inválido               | `400 Bad Request`           |
+| Assinatura do webhook inválida   | `400 Bad Request`           |
 | Pagamento não encontrado         | `404 Not Found`             |
 | Conflito de idempotência         | `409 Conflict`              |
 | Falha na integração com a Stripe | `502 Bad Gateway`           |
 | Erro inesperado                  | `500 Internal Server Error` |
 
 Erros inesperados não expõem detalhes internos.
+
+Eventos desconhecidos e pagamentos inexistentes recebidos pelo webhook retornam `200 OK`, sem exposição de detalhes internos.
 
 ## Logs estruturados
 
@@ -514,6 +649,8 @@ Cada conclusão de requisição registra:
 Erros inesperados usam o mesmo identificador de correlação.
 
 Headers, bodies e query strings não são registrados. Credenciais, cookies e chaves de idempotência também estão configurados para redação defensiva.
+
+Corpos de webhook, assinaturas e segredos da Stripe não são registrados.
 
 O nível mínimo é configurado por `LOG_LEVEL`. O padrão é `info`.
 
@@ -549,6 +686,8 @@ npm run test:watch
 
 Os testes unitários do gateway utilizam um cliente Stripe simulado e não fazem chamadas externas.
 
+Os testes do webhook geram assinaturas localmente com o SDK da Stripe e também não fazem chamadas externas.
+
 ## Qualidade
 
 Verifique os tipos:
@@ -575,6 +714,12 @@ Aplique a formatação:
 npm run format
 ```
 
+Verifique problemas de whitespace:
+
+```bash
+git diff --check
+```
+
 ## Build
 
 Gere o Prisma Client e compile:
@@ -594,13 +739,19 @@ npm start
 - somente cartão;
 - somente BRL;
 - Stripe test mode;
+- webhook limitado a quatro eventos de PaymentIntent;
+- atualização síncrona durante a requisição do webhook;
 - sem dados brutos de cartão;
 - sem frontend;
 - sem Stripe Checkout;
-- sem webhooks;
 - sem reembolsos;
+- sem disputas;
 - sem pagamentos recorrentes;
 - sem captura manual;
+- sem filas;
+- sem Redis;
+- sem armazenamento completo dos eventos;
+- sem deploy público do webhook;
 - sem autenticação e autorização.
 
 Quando autenticação for implementada, consultas e listagens deverão ser limitadas ao usuário, estabelecimento ou tenant autorizado.
@@ -614,7 +765,8 @@ O OpenAI Codex foi utilizado como ferramenta de apoio para:
 - sugerir casos de teste;
 - revisar escopo e consistência;
 - auxiliar na documentação;
-- revisar a migração do gateway para Stripe.
+- revisar a migração do gateway para Stripe;
+- auxiliar na implementação e validação do webhook da Stripe.
 
 O código sugerido foi revisado antes de ser incorporado. As alterações foram validadas com testes automatizados, typecheck, lint, Prettier e revisão do diff.
 

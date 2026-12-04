@@ -51,6 +51,27 @@ describe('PrismaPaymentRepository', () => {
     expect(persistedPayment?.idempotencyKey).toBe(IDEMPOTENCY_KEY);
   });
 
+  it('finds a payment by provider payment id', async () => {
+    const payment = createPayment();
+
+    payment.attachProviderDetails('pi_123');
+
+    await repository.create(payment);
+
+    const persistedPayment = await repository.findByProviderPaymentId('pi_123');
+
+    expect(persistedPayment).not.toBeNull();
+    expect(persistedPayment?.id).toBe(payment.id);
+    expect(persistedPayment?.providerPaymentId).toBe('pi_123');
+  });
+
+  it('returns null for an unknown provider payment id', async () => {
+    const persistedPayment =
+      await repository.findByProviderPaymentId('pi_unknown');
+
+    expect(persistedPayment).toBeNull();
+  });
+
   it('rejects duplicate idempotency keys', async () => {
     const firstPayment = createPayment();
     const duplicatePayment = createPayment();

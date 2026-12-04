@@ -2,6 +2,7 @@ import type { NextFunction, Request, Response } from 'express';
 
 import { IdempotencyConflictError } from '../../../application/errors/idempotency-conflict-error';
 import { InvalidPaymentHistoryQueryError } from '../../../application/errors/invalid-payment-history-query-error';
+import { InvalidWebhookSignatureError } from '../../../application/errors/invalid-webhook-signature-error';
 import { PaymentGatewayError } from '../../../application/errors/payment-gateway-error';
 import { PaymentNotFoundError } from '../../../application/errors/payment-not-found-error';
 import { InvalidPaymentError } from '../../../domain/errors/invalid-payment-error';
@@ -16,6 +17,13 @@ export function errorHandler(
   if (response.headersSent) {
     next(error);
     return;
+  }
+
+  if (error instanceof InvalidWebhookSignatureError) {
+    return response.status(400).json({
+      error: 'invalid_webhook_signature',
+      message: error.message,
+    });
   }
 
   if (error instanceof InvalidPaymentError) {
