@@ -5,15 +5,16 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { IdempotencyConflictError } from '../../../../src/application/errors/idempotency-conflict-error';
 import { PaymentGatewayError } from '../../../../src/application/errors/payment-gateway-error';
-import { InvalidPaymentError } from '../../../../src/domain/errors/invalid-payment-error';
 import { PaymentMethod } from '../../../../src/domain/enums/payment-method';
 import { PaymentStatus } from '../../../../src/domain/enums/payment-status';
+import { InvalidPaymentError } from '../../../../src/domain/errors/invalid-payment-error';
 import { createApp } from '../../../../src/main/app';
 import type { CreatePaymentExecutor } from '../../../../src/presentation/http/controllers/create-payment.controller';
 import type { GetPaymentExecutor } from '../../../../src/presentation/http/controllers/get-payment.controller';
 import type { ListPaymentsExecutor } from '../../../../src/presentation/http/controllers/list-payments.controller';
 
 const DEFAULT_IDEMPOTENCY_KEY = '0ac9af1e-d972-4db1-a508-3c33d46faf17';
+const PAYMENT_METHOD_ID = 'pm_card_visa';
 
 interface HttpResult {
   status: number;
@@ -46,7 +47,7 @@ describe('POST /payments', () => {
     });
   });
 
-  it('creates a payment', async () => {
+  it('creates a card payment', async () => {
     const createdAt = new Date('2026-12-03T20:00:00.000Z');
     const updatedAt = new Date('2026-12-03T20:00:01.000Z');
 
@@ -54,19 +55,15 @@ describe('POST /payments', () => {
       id: '74dd5f87-b96c-4e4b-8793-b8d67947f044',
       amountInCents: 3990,
       currency: 'BRL',
-      method: PaymentMethod.PIX,
+      method: PaymentMethod.CARD,
       reference: 'order-123',
-      status: PaymentStatus.PENDING,
-      providerPaymentId: 'payments_123',
-      pixCode: 'pix-code-123',
+      status: PaymentStatus.APPROVED,
+      providerPaymentId: 'pi_123',
       createdAt,
       updatedAt,
     });
 
-    const result = await postJson(app, '/payments', {
-      amountInCents: 3990,
-      reference: 'order-123',
-    });
+    const result = await postJson(app, '/payments', validBody());
 
     expect(result.status).toBe(201);
 
@@ -74,32 +71,24 @@ describe('POST /payments', () => {
       idempotencyKey: DEFAULT_IDEMPOTENCY_KEY,
       amountInCents: 3990,
       reference: 'order-123',
+      providerPaymentMethodId: PAYMENT_METHOD_ID,
     });
 
     expect(result.body).toEqual({
       id: '74dd5f87-b96c-4e4b-8793-b8d67947f044',
       amountInCents: 3990,
       currency: 'BRL',
-      method: 'pix',
+      method: 'card',
       reference: 'order-123',
-      status: 'pending',
-      providerPaymentId: 'payments_123',
-      pixCode: 'pix-code-123',
+      status: 'approved',
+      providerPaymentId: 'pi_123',
       createdAt: '2026-12-03T20:00:00.000Z',
       updatedAt: '2026-12-03T20:00:01.000Z',
     });
   });
 
   it('requires an idempotency key', async () => {
-    const result = await postJson(
-      app,
-      '/payments',
-      {
-        amountInCents: 3990,
-        reference: 'order-123',
-      },
-      null,
-    );
+    const result = await postJson(app, '/payments', validBody(), null);
 
     expect(result.status).toBe(400);
     expect(result.body).toEqual({
@@ -111,15 +100,7 @@ describe('POST /payments', () => {
   });
 
   it('rejects an invalid idempotency key', async () => {
-    const result = await postJson(
-      app,
-      '/payments',
-      {
-        amountInCents: 3990,
-        reference: 'order-123',
-      },
-      'invalid-key',
-    );
+    const result = await postJson(app, '/payments', validBody(), 'invalid-key');
 
     expect(result.status).toBe(400);
     expect(result.body).toEqual({
@@ -138,7 +119,23 @@ describe('POST /payments', () => {
     expect(result.status).toBe(400);
     expect(result.body).toEqual({
       error: 'invalid_request',
-      message: 'amountInCents must be a number and reference must be a string',
+      message:
+        'amountInCents must be a number, reference must be a string and paymentMethodId must be a string',
+    });
+
+    expect(createPaymentUseCase.execute).not.toHaveBeenCalled();
+  });
+
+  it('rejects an invalid Stripe PaymentMethod id', async () => {
+    const result = await postJson(app, '/payments', {
+      ...validBody(),
+      paymentMethodId: 'invalid-payment-method',
+    });
+
+    expect(result.status).toBe(400);
+    expect(result.body).toEqual({
+      error: 'invalid_payment_method_id',
+      message: 'paymentMethodId must be a valid Stripe PaymentMethod id',
     });
 
     expect(createPaymentUseCase.execute).not.toHaveBeenCalled();
@@ -150,8 +147,8 @@ describe('POST /payments', () => {
     );
 
     const result = await postJson(app, '/payments', {
+      ...validBody(),
       amountInCents: 0,
-      reference: 'order-123',
     });
 
     expect(result.status).toBe(400);
@@ -167,8 +164,8 @@ describe('POST /payments', () => {
     );
 
     const result = await postJson(app, '/payments', {
+      ...validBody(),
       amountInCents: 4990,
-      reference: 'order-123',
     });
 
     expect(result.status).toBe(409);
@@ -178,26 +175,31 @@ describe('POST /payments', () => {
     });
   });
 
-  it('maps a gateway error to HTTP 502', async () => {
+  it('maps a Stripe gateway error to HTTP 502', async () => {
     vi.mocked(createPaymentUseCase.execute).mockRejectedValue(
       new PaymentGatewayError(
         'gateway_unavailable',
-        'Unable to reach Juntos Se Faz gateway',
+        'Unable to reach Stripe gateway',
       ),
     );
 
-    const result = await postJson(app, '/payments', {
-      amountInCents: 3990,
-      reference: 'order-123',
-    });
+    const result = await postJson(app, '/payments', validBody());
 
     expect(result.status).toBe(502);
     expect(result.body).toEqual({
       error: 'gateway_unavailable',
-      message: 'Unable to reach Juntos Se Faz gateway',
+      message: 'Unable to reach Stripe gateway',
     });
   });
 });
+
+function validBody() {
+  return {
+    amountInCents: 3990,
+    reference: 'order-123',
+    paymentMethodId: PAYMENT_METHOD_ID,
+  };
+}
 
 async function postJson(
   app: Express,

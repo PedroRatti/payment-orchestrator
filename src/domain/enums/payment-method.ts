@@ -1,3 +1,3 @@
 export enum PaymentMethod {
-  PIX = 'pix',
+  CARD = 'card',
 }

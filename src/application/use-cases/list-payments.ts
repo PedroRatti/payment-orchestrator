@@ -1,11 +1,11 @@
+import type { Payment } from '../../domain/entities/payment';
+import { PaymentMethod } from '../../domain/enums/payment-method';
+import { PaymentStatus } from '../../domain/enums/payment-status';
 import { InvalidPaymentHistoryQueryError } from '../errors/invalid-payment-history-query-error';
 import type {
   FindPaymentsInput,
   PaymentHistoryRepository,
 } from '../ports/payment-history-repository';
-import type { Payment } from '../../domain/entities/payment';
-import { PaymentMethod } from '../../domain/enums/payment-method';
-import { PaymentStatus } from '../../domain/enums/payment-status';
 
 const DEFAULT_PAGE = 1;
 const DEFAULT_LIMIT = 20;
@@ -28,7 +28,6 @@ export interface ListPaymentItem {
   reference: string;
   status: PaymentStatus;
   providerPaymentId?: string;
-  pixCode?: string;
   failureCode?: string;
   failureMessage?: string;
   createdAt: Date;
@@ -143,7 +142,6 @@ export class ListPaymentsUseCase {
       ...(payment.providerPaymentId !== undefined
         ? { providerPaymentId: payment.providerPaymentId }
         : {}),
-      ...(payment.pixCode !== undefined ? { pixCode: payment.pixCode } : {}),
       ...(payment.failureCode !== undefined
         ? { failureCode: payment.failureCode }
         : {}),

@@ -17,8 +17,8 @@ export class PrismaPaymentMapper {
       method: this.toPrismaMethod(payment.method),
       reference: payment.reference,
       status: this.toPrismaStatus(payment.status),
+      providerPaymentMethodId: payment.providerPaymentMethodId ?? null,
       providerPaymentId: payment.providerPaymentId ?? null,
-      pixCode: payment.pixCode ?? null,
       failureCode: payment.failureCode ?? null,
       failureMessage: payment.failureMessage ?? null,
       createdAt: payment.createdAt,
@@ -30,7 +30,6 @@ export class PrismaPaymentMapper {
     return {
       status: this.toPrismaStatus(payment.status),
       providerPaymentId: payment.providerPaymentId ?? null,
-      pixCode: payment.pixCode ?? null,
       failureCode: payment.failureCode ?? null,
       failureMessage: payment.failureMessage ?? null,
       updatedAt: payment.updatedAt,
@@ -48,10 +47,12 @@ export class PrismaPaymentMapper {
       status: this.toDomainStatus(payment.status),
       createdAt: payment.createdAt,
       updatedAt: payment.updatedAt,
+      ...(payment.providerPaymentMethodId !== null
+        ? { providerPaymentMethodId: payment.providerPaymentMethodId }
+        : {}),
       ...(payment.providerPaymentId !== null
         ? { providerPaymentId: payment.providerPaymentId }
         : {}),
-      ...(payment.pixCode !== null ? { pixCode: payment.pixCode } : {}),
       ...(payment.failureCode !== null
         ? { failureCode: payment.failureCode }
         : {}),
@@ -65,8 +66,8 @@ export class PrismaPaymentMapper {
     method: DomainPaymentMethod,
   ): PrismaPaymentMethod {
     switch (method) {
-      case DomainPaymentMethod.PIX:
-        return PrismaPaymentMethod.PIX;
+      case DomainPaymentMethod.CARD:
+        return PrismaPaymentMethod.CARD;
     }
   }
 
@@ -74,8 +75,8 @@ export class PrismaPaymentMapper {
     method: PrismaPaymentMethod,
   ): DomainPaymentMethod {
     switch (method) {
-      case PrismaPaymentMethod.PIX:
-        return DomainPaymentMethod.PIX;
+      case PrismaPaymentMethod.CARD:
+        return DomainPaymentMethod.CARD;
     }
   }
 

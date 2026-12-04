@@ -7,6 +7,7 @@ import { prisma } from '../../../src/infrastructure/database/prisma/prisma-clien
 import { PrismaPaymentRepository } from '../../../src/infrastructure/database/repositories/prisma-payment-repository';
 
 const IDEMPOTENCY_KEY = '0ac9af1e-d972-4db1-a508-3c33d46faf17';
+const PAYMENT_METHOD_ID = 'pm_card_visa';
 
 describe('PrismaPaymentRepository', () => {
   const repository = new PrismaPaymentRepository(prisma);
@@ -20,11 +21,7 @@ describe('PrismaPaymentRepository', () => {
   });
 
   it('creates and finds a payment by id', async () => {
-    const payment = Payment.create({
-      idempotencyKey: IDEMPOTENCY_KEY,
-      amountInCents: 3990,
-      reference: 'order-123',
-    });
+    const payment = createPayment();
 
     await repository.create(payment);
 
@@ -35,16 +32,14 @@ describe('PrismaPaymentRepository', () => {
     expect(persistedPayment?.idempotencyKey).toBe(IDEMPOTENCY_KEY);
     expect(persistedPayment?.amountInCents).toBe(3990);
     expect(persistedPayment?.currency).toBe('BRL');
+    expect(persistedPayment?.method).toBe(PaymentMethod.CARD);
     expect(persistedPayment?.reference).toBe('order-123');
     expect(persistedPayment?.status).toBe(PaymentStatus.PENDING);
+    expect(persistedPayment?.providerPaymentMethodId).toBe(PAYMENT_METHOD_ID);
   });
 
   it('finds a payment by idempotency key', async () => {
-    const payment = Payment.create({
-      idempotencyKey: IDEMPOTENCY_KEY,
-      amountInCents: 3990,
-      reference: 'order-123',
-    });
+    const payment = createPayment();
 
     await repository.create(payment);
 
@@ -57,17 +52,8 @@ describe('PrismaPaymentRepository', () => {
   });
 
   it('rejects duplicate idempotency keys', async () => {
-    const firstPayment = Payment.create({
-      idempotencyKey: IDEMPOTENCY_KEY,
-      amountInCents: 3990,
-      reference: 'order-123',
-    });
-
-    const duplicatePayment = Payment.create({
-      idempotencyKey: IDEMPOTENCY_KEY,
-      amountInCents: 3990,
-      reference: 'order-123',
-    });
+    const firstPayment = createPayment();
+    const duplicatePayment = createPayment();
 
     await repository.create(firstPayment);
 
@@ -75,23 +61,18 @@ describe('PrismaPaymentRepository', () => {
   });
 
   it('updates a persisted payment', async () => {
-    const payment = Payment.create({
-      idempotencyKey: IDEMPOTENCY_KEY,
-      amountInCents: 3990,
-      reference: 'order-123',
-    });
+    const payment = createPayment();
 
     await repository.create(payment);
 
-    payment.markAsApproved('payments_123', 'pix-code');
+    payment.markAsApproved('pi_123');
 
     await repository.update(payment);
 
     const persistedPayment = await repository.findById(payment.id);
 
     expect(persistedPayment?.status).toBe(PaymentStatus.APPROVED);
-    expect(persistedPayment?.providerPaymentId).toBe('payments_123');
-    expect(persistedPayment?.pixCode).toBe('pix-code');
+    expect(persistedPayment?.providerPaymentId).toBe('pi_123');
   });
 
   it('lists payments using pagination and newest-first ordering', async () => {
@@ -186,15 +167,25 @@ interface CreatePaymentFixtureInput {
   createdAt: Date;
 }
 
+function createPayment(): Payment {
+  return Payment.create({
+    idempotencyKey: IDEMPOTENCY_KEY,
+    amountInCents: 3990,
+    reference: 'order-123',
+    providerPaymentMethodId: PAYMENT_METHOD_ID,
+  });
+}
+
 function createPaymentFixture(input: CreatePaymentFixtureInput): Payment {
   return Payment.restore({
     id: input.id,
     idempotencyKey: input.idempotencyKey,
     amountInCents: 3990,
     currency: 'BRL',
-    method: PaymentMethod.PIX,
+    method: PaymentMethod.CARD,
     reference: input.reference,
     status: input.status,
+    providerPaymentMethodId: PAYMENT_METHOD_ID,
     createdAt: input.createdAt,
     updatedAt: input.createdAt,
   });

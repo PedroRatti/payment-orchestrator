@@ -27,8 +27,7 @@ services:
       PORT: 3000
       LOG_LEVEL: ${LOG_LEVEL:-info}
       DATABASE_URL: postgresql://${POSTGRES_USER:-postgres}:${POSTGRES_PASSWORD:-postgres}@postgres:5432/${POSTGRES_DB:-payment_orchestrator}?schema=public
-      JUNTOS_SE_FAZ_BASE_URL: ${JUNTOS_SE_FAZ_BASE_URL:-https://www.juntosefaz.com.br/gateway/api/v1}
-      JUNTOS_SE_FAZ_API_TOKEN: ${JUNTOS_SE_FAZ_API_TOKEN:-}
+      STRIPE_SECRET_KEY: ${STRIPE_SECRET_KEY:-}
     ports:
       - '127.0.0.1:${PORT:-3000}:3000'
     depends_on:

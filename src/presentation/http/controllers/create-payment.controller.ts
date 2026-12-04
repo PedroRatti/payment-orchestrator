@@ -7,6 +7,7 @@ import type {
 
 const UUID_PATTERN =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+const STRIPE_PAYMENT_METHOD_ID_PATTERN = /^pm_[a-zA-Z0-9_]+$/;
 
 export interface CreatePaymentExecutor {
   execute(input: CreatePaymentInput): Promise<CreatePaymentOutput>;
@@ -30,12 +31,20 @@ export class CreatePaymentController {
     if (
       !this.isRecord(body) ||
       typeof body.amountInCents !== 'number' ||
-      typeof body.reference !== 'string'
+      typeof body.reference !== 'string' ||
+      typeof body.paymentMethodId !== 'string'
     ) {
       return response.status(400).json({
         error: 'invalid_request',
         message:
-          'amountInCents must be a number and reference must be a string',
+          'amountInCents must be a number, reference must be a string and paymentMethodId must be a string',
+      });
+    }
+
+    if (!STRIPE_PAYMENT_METHOD_ID_PATTERN.test(body.paymentMethodId)) {
+      return response.status(400).json({
+        error: 'invalid_payment_method_id',
+        message: 'paymentMethodId must be a valid Stripe PaymentMethod id',
       });
     }
 
@@ -43,6 +52,7 @@ export class CreatePaymentController {
       idempotencyKey,
       amountInCents: body.amountInCents,
       reference: body.reference,
+      providerPaymentMethodId: body.paymentMethodId,
     });
 
     return response.status(201).json(payment);

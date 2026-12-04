@@ -6,10 +6,12 @@ import type { PaymentGateway } from '../../../../src/application/ports/payment-g
 import type { PaymentRepository } from '../../../../src/application/ports/payment-repository';
 import { CreatePaymentUseCase } from '../../../../src/application/use-cases/create-payment';
 import { Payment } from '../../../../src/domain/entities/payment';
+import { PaymentMethod } from '../../../../src/domain/enums/payment-method';
 import { PaymentStatus } from '../../../../src/domain/enums/payment-status';
 import { InvalidPaymentError } from '../../../../src/domain/errors/invalid-payment-error';
 
 const IDEMPOTENCY_KEY = '0ac9af1e-d972-4db1-a508-3c33d46faf17';
+const PAYMENT_METHOD_ID = 'pm_card_visa';
 
 describe('CreatePaymentUseCase', () => {
   let paymentRepository: PaymentRepository;
@@ -31,30 +33,27 @@ describe('CreatePaymentUseCase', () => {
     sut = new CreatePaymentUseCase(paymentRepository, paymentGateway);
   });
 
-  it('creates and persists a pending Pix payment', async () => {
+  it('creates and persists a pending card payment', async () => {
     vi.mocked(paymentGateway.createPayment).mockResolvedValue({
-      providerPaymentId: 'payments_123',
+      providerPaymentId: 'pi_123',
       status: PaymentStatus.PENDING,
-      pixCode: 'pix-code-123',
     });
 
-    const output = await sut.execute({
-      idempotencyKey: IDEMPOTENCY_KEY,
-      amountInCents: 3990,
-      reference: ' order-123 ',
-    });
+    const output = await sut.execute(createInput());
 
     expect(paymentRepository.findByIdempotencyKey).toHaveBeenCalledWith(
       IDEMPOTENCY_KEY,
     );
-
     expect(paymentRepository.create).toHaveBeenCalledOnce();
 
     expect(paymentGateway.createPayment).toHaveBeenCalledWith({
+      paymentId: expect.any(String),
+      idempotencyKey: IDEMPOTENCY_KEY,
       amountInCents: 3990,
       currency: 'BRL',
-      method: 'pix',
+      method: PaymentMethod.CARD,
       reference: 'order-123',
+      providerPaymentMethodId: PAYMENT_METHOD_ID,
     });
 
     expect(paymentRepository.update).toHaveBeenCalledOnce();
@@ -62,11 +61,10 @@ describe('CreatePaymentUseCase', () => {
     expect(output).toMatchObject({
       amountInCents: 3990,
       currency: 'BRL',
-      method: 'pix',
+      method: PaymentMethod.CARD,
       reference: 'order-123',
       status: PaymentStatus.PENDING,
-      providerPaymentId: 'payments_123',
-      pixCode: 'pix-code-123',
+      providerPaymentId: 'pi_123',
     });
   });
 
@@ -87,51 +85,34 @@ describe('CreatePaymentUseCase', () => {
     'persists a payment returned as $gatewayStatus',
     async ({ gatewayStatus, expectedStatus }) => {
       vi.mocked(paymentGateway.createPayment).mockResolvedValue({
-        providerPaymentId: 'payments_123',
+        providerPaymentId: 'pi_123',
         status: gatewayStatus,
       });
 
-      const output = await sut.execute({
-        idempotencyKey: IDEMPOTENCY_KEY,
-        amountInCents: 3990,
-        reference: 'order-123',
-      });
+      const output = await sut.execute(createInput());
 
       expect(paymentRepository.update).toHaveBeenCalledOnce();
       expect(output.status).toBe(expectedStatus);
-      expect(output.providerPaymentId).toBe('payments_123');
+      expect(output.providerPaymentId).toBe('pi_123');
     },
   );
 
   it('returns an existing payment without processing it again', async () => {
-    const existingPayment = Payment.create({
-      idempotencyKey: IDEMPOTENCY_KEY,
-      amountInCents: 3990,
-      reference: 'order-123',
-    });
-
-    existingPayment.attachProviderDetails('payments_123', 'pix-code-123');
+    const existingPayment = createPayment();
+    existingPayment.attachProviderDetails('pi_123');
 
     vi.mocked(paymentRepository.findByIdempotencyKey).mockResolvedValue(
       existingPayment,
     );
 
-    const output = await sut.execute({
-      idempotencyKey: IDEMPOTENCY_KEY,
-      amountInCents: 3990,
-      reference: ' order-123 ',
-    });
-
-    expect(paymentRepository.findByIdempotencyKey).toHaveBeenCalledWith(
-      IDEMPOTENCY_KEY,
-    );
+    const output = await sut.execute(createInput());
 
     expect(output).toMatchObject({
       id: existingPayment.id,
       amountInCents: 3990,
       reference: 'order-123',
-      providerPaymentId: 'payments_123',
-      pixCode: 'pix-code-123',
+      method: PaymentMethod.CARD,
+      providerPaymentId: 'pi_123',
     });
 
     expect(paymentRepository.create).not.toHaveBeenCalled();
@@ -139,45 +120,51 @@ describe('CreatePaymentUseCase', () => {
     expect(paymentGateway.createPayment).not.toHaveBeenCalled();
   });
 
-  it('rejects the reuse of a key with different payment data', async () => {
-    const existingPayment = Payment.create({
-      idempotencyKey: IDEMPOTENCY_KEY,
+  it.each([
+    {
+      amountInCents: 4990,
+      reference: 'order-123',
+      providerPaymentMethodId: PAYMENT_METHOD_ID,
+    },
+    {
+      amountInCents: 3990,
+      reference: 'another-order',
+      providerPaymentMethodId: PAYMENT_METHOD_ID,
+    },
+    {
       amountInCents: 3990,
       reference: 'order-123',
-    });
+      providerPaymentMethodId: 'pm_card_mastercard',
+    },
+  ])(
+    'rejects the reuse of a key with different payment data',
+    async (differentInput) => {
+      vi.mocked(paymentRepository.findByIdempotencyKey).mockResolvedValue(
+        createPayment(),
+      );
 
-    vi.mocked(paymentRepository.findByIdempotencyKey).mockResolvedValue(
-      existingPayment,
-    );
+      await expect(
+        sut.execute({
+          idempotencyKey: IDEMPOTENCY_KEY,
+          ...differentInput,
+        }),
+      ).rejects.toBeInstanceOf(IdempotencyConflictError);
 
-    await expect(
-      sut.execute({
-        idempotencyKey: IDEMPOTENCY_KEY,
-        amountInCents: 4990,
-        reference: 'order-123',
-      }),
-    ).rejects.toBeInstanceOf(IdempotencyConflictError);
+      expect(paymentRepository.create).not.toHaveBeenCalled();
+      expect(paymentRepository.update).not.toHaveBeenCalled();
+      expect(paymentGateway.createPayment).not.toHaveBeenCalled();
+    },
+  );
 
-    expect(paymentRepository.create).not.toHaveBeenCalled();
-    expect(paymentRepository.update).not.toHaveBeenCalled();
-    expect(paymentGateway.createPayment).not.toHaveBeenCalled();
-  });
-
-  it('marks the payment as failed when the gateway rejects the request', async () => {
+  it('marks the payment as failed when Stripe rejects the request', async () => {
     const gatewayError = new PaymentGatewayError(
       'gateway_unavailable',
-      'Unable to reach Juntos Se Faz gateway',
+      'Unable to reach Stripe gateway',
     );
 
     vi.mocked(paymentGateway.createPayment).mockRejectedValue(gatewayError);
 
-    await expect(
-      sut.execute({
-        idempotencyKey: IDEMPOTENCY_KEY,
-        amountInCents: 3990,
-        reference: 'order-123',
-      }),
-    ).rejects.toBe(gatewayError);
+    await expect(sut.execute(createInput())).rejects.toBe(gatewayError);
 
     expect(paymentRepository.create).toHaveBeenCalledOnce();
     expect(paymentRepository.update).toHaveBeenCalledOnce();
@@ -186,17 +173,14 @@ describe('CreatePaymentUseCase', () => {
 
     expect(failedPayment.status).toBe(PaymentStatus.FAILED);
     expect(failedPayment.failureCode).toBe('gateway_unavailable');
-    expect(failedPayment.failureMessage).toBe(
-      'Unable to reach Juntos Se Faz gateway',
-    );
+    expect(failedPayment.failureMessage).toBe('Unable to reach Stripe gateway');
   });
 
   it('does not access external dependencies when the input is invalid', async () => {
     await expect(
       sut.execute({
-        idempotencyKey: IDEMPOTENCY_KEY,
+        ...createInput(),
         amountInCents: 0,
-        reference: 'order-123',
       }),
     ).rejects.toBeInstanceOf(InvalidPaymentError);
 
@@ -206,3 +190,21 @@ describe('CreatePaymentUseCase', () => {
     expect(paymentRepository.update).not.toHaveBeenCalled();
   });
 });
+
+function createInput() {
+  return {
+    idempotencyKey: IDEMPOTENCY_KEY,
+    amountInCents: 3990,
+    reference: ' order-123 ',
+    providerPaymentMethodId: PAYMENT_METHOD_ID,
+  };
+}
+
+function createPayment(): Payment {
+  return Payment.create({
+    idempotencyKey: IDEMPOTENCY_KEY,
+    amountInCents: 3990,
+    reference: 'order-123',
+    providerPaymentMethodId: PAYMENT_METHOD_ID,
+  });
+}

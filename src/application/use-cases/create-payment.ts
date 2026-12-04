@@ -1,15 +1,16 @@
+import { Payment } from '../../domain/entities/payment';
+import { PaymentMethod } from '../../domain/enums/payment-method';
+import { PaymentStatus } from '../../domain/enums/payment-status';
 import { IdempotencyConflictError } from '../errors/idempotency-conflict-error';
 import { PaymentGatewayError } from '../errors/payment-gateway-error';
 import type { PaymentGateway } from '../ports/payment-gateway';
 import type { PaymentRepository } from '../ports/payment-repository';
-import { Payment } from '../../domain/entities/payment';
-import { PaymentMethod } from '../../domain/enums/payment-method';
-import { PaymentStatus } from '../../domain/enums/payment-status';
 
 export interface CreatePaymentInput {
   idempotencyKey: string;
   amountInCents: number;
   reference: string;
+  providerPaymentMethodId: string;
 }
 
 export interface CreatePaymentOutput {
@@ -20,7 +21,6 @@ export interface CreatePaymentOutput {
   reference: string;
   status: PaymentStatus;
   providerPaymentId?: string;
-  pixCode?: string;
   failureCode?: string;
   failureMessage?: string;
   createdAt: Date;
@@ -40,6 +40,7 @@ export class CreatePaymentUseCase {
       idempotencyKey,
       amountInCents: input.amountInCents,
       reference: input.reference,
+      providerPaymentMethodId: input.providerPaymentMethodId,
     });
 
     const existingPayment =
@@ -54,25 +55,22 @@ export class CreatePaymentUseCase {
 
     try {
       const gatewayPayment = await this.paymentGateway.createPayment({
+        paymentId: payment.id,
+        idempotencyKey: payment.idempotencyKey,
         amountInCents: payment.amountInCents,
         currency: payment.currency,
         method: payment.method,
         reference: payment.reference,
+        providerPaymentMethodId: input.providerPaymentMethodId.trim(),
       });
 
       switch (gatewayPayment.status) {
         case PaymentStatus.PENDING:
-          payment.attachProviderDetails(
-            gatewayPayment.providerPaymentId,
-            gatewayPayment.pixCode,
-          );
+          payment.attachProviderDetails(gatewayPayment.providerPaymentId);
           break;
 
         case PaymentStatus.APPROVED:
-          payment.markAsApproved(
-            gatewayPayment.providerPaymentId,
-            gatewayPayment.pixCode,
-          );
+          payment.markAsApproved(gatewayPayment.providerPaymentId);
           break;
 
         case PaymentStatus.DECLINED:
@@ -109,7 +107,9 @@ export class CreatePaymentUseCase {
       existingPayment.amountInCents !== requestedPayment.amountInCents ||
       existingPayment.reference !== requestedPayment.reference ||
       existingPayment.currency !== requestedPayment.currency ||
-      existingPayment.method !== requestedPayment.method
+      existingPayment.method !== requestedPayment.method ||
+      existingPayment.providerPaymentMethodId !==
+        requestedPayment.providerPaymentMethodId
     ) {
       throw new IdempotencyConflictError(requestedPayment.idempotencyKey);
     }
@@ -128,7 +128,6 @@ export class CreatePaymentUseCase {
       ...(payment.providerPaymentId !== undefined
         ? { providerPaymentId: payment.providerPaymentId }
         : {}),
-      ...(payment.pixCode !== undefined ? { pixCode: payment.pixCode } : {}),
       ...(payment.failureCode !== undefined
         ? { failureCode: payment.failureCode }
         : {}),

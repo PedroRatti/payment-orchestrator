@@ -1,20 +1,22 @@
 # Payment Orchestrator
 
-API back-end para criação e consulta de pagamentos Pix, integrada ao ambiente de testes do gateway Juntos Se Faz.
+API back-end para criação, consulta e listagem de pagamentos com cartão, integrada ao ambiente de teste da Stripe.
 
-O projeto foi desenvolvido como parte de um desafio técnico para demonstrar organização de código, integração com serviços externos, persistência de dados, validação, tratamento de erros e documentação de APIs.
+O projeto foi desenvolvido como parte de um desafio técnico para demonstrar organização de código, integração com serviços externos, persistência, validação, idempotência, observabilidade e documentação de APIs.
 
 ## Funcionalidades
 
-- Criação de pagamentos Pix.
+- Criação de pagamentos com cartão.
+- Integração com Stripe PaymentIntents em test mode.
 - Consulta de pagamentos pelo identificador.
-- Histórico de pagamentos com paginação e filtros.
-- Idempotência na criação de pagamentos.
-- Integração com o gateway Juntos Se Faz.
-- Persistência de pagamentos no PostgreSQL.
+- Histórico paginado de pagamentos.
+- Filtros por status, referência e período.
+- Idempotência obrigatória na criação.
+- Persistência no PostgreSQL.
 - Controle dos estados do pagamento.
 - Tratamento centralizado de erros.
 - Logs estruturados com correlação de requisições.
+- Containerização da API e do banco de dados.
 - Documentação OpenAPI com Swagger UI.
 - Testes unitários e de integração.
 
@@ -23,6 +25,7 @@ O projeto foi desenvolvido como parte de um desafio técnico para demonstrar org
 - Node.js 24
 - TypeScript
 - Express 5
+- Stripe SDK
 - Prisma ORM
 - PostgreSQL
 - Docker Compose
@@ -34,7 +37,7 @@ O projeto foi desenvolvido como parte de um desafio técnico para demonstrar org
 
 ## Arquitetura
 
-O projeto utiliza princípios de Clean Architecture, separando regras de negócio, casos de uso, contratos e detalhes de infraestrutura.
+O projeto utiliza princípios de Clean Architecture, separando regras de negócio, casos de uso, contratos e detalhes externos.
 
 ```text
 src/
@@ -48,7 +51,9 @@ src/
 │   └── use-cases/
 ├── infrastructure/
 │   ├── database/
-│   └── gateways/
+│   ├── gateways/
+│   │   └── stripe/
+│   └── logging/
 ├── presentation/
 │   └── http/
 │       ├── controllers/
@@ -60,45 +65,66 @@ src/
 
 ### Responsabilidades
 
-- `domain`: entidades, regras de negócio e erros de domínio.
-- `application`: casos de uso e portas que definem os contratos da aplicação.
-- `infrastructure`: implementações do Prisma e do gateway de pagamento.
-- `presentation`: controllers, rotas, documentação e tratamento HTTP.
+- `domain`: entidades, estados e regras de negócio.
+- `application`: casos de uso e portas da aplicação.
+- `infrastructure`: Prisma, PostgreSQL, Stripe e logging.
+- `presentation`: controllers, rotas, validação HTTP e OpenAPI.
 - `main`: composição e inicialização das dependências.
 
-As camadas internas não dependem das implementações de infraestrutura.
+As camadas internas não dependem diretamente do SDK da Stripe ou do Prisma. A integração externa fica atrás da porta `PaymentGateway`, e a persistência fica atrás das portas de repositório.
 
-## Fluxo de criação de pagamento
+## Fluxo de criação
 
 ```text
 POST /payments
     → CreatePaymentController
     → CreatePaymentUseCase
     → PrismaPaymentRepository
-    → JuntosSeFazPaymentGateway
+    → StripePaymentGateway
+    → Stripe PaymentIntent
     → atualização do pagamento
     → resposta HTTP
 ```
 
-O pagamento é inicialmente persistido com status `pending`. Depois da chamada ao gateway, os dados retornados pelo provedor e o status final são atualizados no banco.
+O pagamento é persistido inicialmente como `pending`. Em seguida, a aplicação cria e confirma um PaymentIntent na Stripe.
 
-Os estados atualmente suportados são:
+O resultado do PaymentIntent é convertido para um dos estados da aplicação:
 
 - `pending`
 - `approved`
 - `declined`
 - `failed`
 
-O MVP suporta somente pagamentos Pix em BRL.
+O MVP suporta pagamentos com cartão em BRL no ambiente de teste da Stripe.
+
+## Segurança dos dados de cartão
+
+A API não recebe:
+
+- número do cartão;
+- data de validade;
+- código de segurança;
+- nome impresso no cartão.
+
+O endpoint recebe somente um identificador de PaymentMethod criado pela Stripe, como:
+
+```text
+pm_card_visa
+```
+
+Em uma aplicação com front-end, o PaymentMethod seria criado com Stripe.js ou Stripe Elements. Neste desafio exclusivamente back-end, os identificadores fornecidos pela Stripe são usados para demonstrar o fluxo em test mode.
+
+A chave secreta da Stripe é usada somente no servidor e nunca deve ser enviada ao cliente, registrada nos logs ou versionada.
 
 ## Pré-requisitos
 
 Antes de iniciar, instale:
 
-- Node.js 24 ou superior.
-- npm.
-- Docker com Docker Compose.
-- Git.
+- Node.js 24 ou superior;
+- npm;
+- Docker com Docker Compose;
+- Git;
+- uma conta Stripe com acesso às chaves de teste.
 
 A versão esperada do Node está definida no arquivo `.nvmrc`.
 
@@ -123,9 +149,29 @@ Instale as dependências:
 npm ci
 ```
 
+## Configuração da Stripe
+
+No Dashboard da Stripe, ative o ambiente de teste e copie a chave secreta que começa com:
+
+```text
+sk_test_
+```
+
+Nunca utilize uma chave `sk_live_` neste projeto de demonstração.
+
+A chave deve ser configurada somente no arquivo `.env` local:
+
+```dotenv
+STRIPE_SECRET_KEY=sk_test_your_key_here
+```
+
+O arquivo `.env` é ignorado pelo Git.
+
+Não coloque uma chave real no `.env.example`, README, código-fonte, logs, issues ou commits.
+
 ## Variáveis de ambiente
 
-Crie o arquivo `.env` a partir do exemplo disponível no repositório.
+Crie o `.env` a partir do exemplo.
 
 Linux ou macOS:
 
@@ -141,41 +187,42 @@ Copy-Item .env.example .env
 
 Variáveis disponíveis:
 
-| Variável                  | Descrição                          | Exemplo                                                                            |
-| ------------------------- | ---------------------------------- | ---------------------------------------------------------------------------------- |
-| `PORT`                    | Porta da API HTTP                  | `3000`                                                                             |
-| `LOG_LEVEL`               | Nível mínimo dos logs estruturados | `info`                                                                             |
-| `POSTGRES_DB`             | Nome do banco PostgreSQL           | `payment_orchestrator`                                                             |
-| `POSTGRES_USER`           | Usuário do PostgreSQL              | `postgres`                                                                         |
-| `POSTGRES_PASSWORD`       | Senha do PostgreSQL local          | `postgres`                                                                         |
-| `POSTGRES_PORT`           | Porta local do PostgreSQL          | `5432`                                                                             |
-| `DATABASE_URL`            | URL utilizada pelo Prisma          | `postgresql://postgres:postgres@localhost:5432/payment_orchestrator?schema=public` |
-| `JUNTOS_SE_FAZ_BASE_URL`  | URL base do gateway                | `https://www.juntosefaz.com.br/gateway/api/v1`                                     |
-| `JUNTOS_SE_FAZ_API_TOKEN` | Token do ambiente de testes        | fornecido pelo gateway                                                             |
-
-Preencha `JUNTOS_SE_FAZ_API_TOKEN` com um token válido do ambiente de testes.
-
-Não publique o arquivo `.env` nem credenciais reais no repositório.
+| Variável            | Descrição                                | Exemplo                                                                            |
+| ------------------- | ---------------------------------------- | ---------------------------------------------------------------------------------- |
+| `PORT`              | Porta HTTP publicada no host             | `3000`                                                                             |
+| `LOG_LEVEL`         | Nível mínimo dos logs                    | `info`                                                                             |
+| `POSTGRES_DB`       | Nome do banco PostgreSQL                 | `payment_orchestrator`                                                             |
+| `POSTGRES_USER`     | Usuário do PostgreSQL                    | `postgres`                                                                         |
+| `POSTGRES_PASSWORD` | Senha do PostgreSQL local                | `postgres`                                                                         |
+| `POSTGRES_PORT`     | Porta local do PostgreSQL                | `5432`                                                                             |
+| `DATABASE_URL`      | URL utilizada pelo Prisma fora do Docker | `postgresql://postgres:postgres@localhost:5432/payment_orchestrator?schema=public` |
+| `STRIPE_SECRET_KEY` | Chave secreta do ambiente de teste       | `sk_test_...`                                                                      |
 
 ## Docker Compose
 
 O Docker Compose executa a API e o PostgreSQL em containers integrados.
 
-Construa as imagens e inicie os serviços:
+Construa a imagem e inicie os serviços:
 
 ```bash
 docker compose up --build -d
 ```
 
-Aguarde até que os serviços estejam saudáveis:
+Confira o estado dos containers:
 
 ```bash
 docker compose ps
 ```
 
-A API aplica automaticamente as migrations pendentes antes de iniciar o servidor. Se uma migration falhar, o container da API é encerrado e o servidor não é iniciado.
+A API aguarda o PostgreSQL ficar saudável. Antes de iniciar o servidor, o container executa:
 
-Por padrão, os serviços ficam disponíveis em:
+```bash
+prisma migrate deploy
+```
+
+Se uma migration falhar, o servidor não é iniciado.
+
+Por padrão:
 
 ```text
 API:        http://localhost:3000
@@ -183,13 +230,13 @@ Swagger UI: http://localhost:3000/docs/
 PostgreSQL: localhost:5432
 ```
 
-Verifique o healthcheck da API:
+Verifique a API:
 
 ```bash
 curl http://localhost:3000/health
 ```
 
-No PowerShell:
+PowerShell:
 
 ```powershell
 Invoke-RestMethod http://localhost:3000/health
@@ -201,23 +248,23 @@ Acompanhe os logs:
 docker compose logs -f api
 ```
 
-Encerre os containers:
+Encerre os serviços:
 
 ```bash
 docker compose down
 ```
 
-O volume do PostgreSQL é preservado por padrão. Para também apagar os dados locais:
+O volume do PostgreSQL é preservado. Para apagar também os dados locais:
 
 ```bash
 docker compose down --volumes
 ```
 
-Use `--volumes` somente quando quiser remover definitivamente os dados do banco local.
+Use `--volumes` somente quando quiser remover os dados do banco.
 
-### Execução parcial
+## Execução local
 
-Para iniciar somente o PostgreSQL e executar a API diretamente com Node.js:
+Para executar a API diretamente com Node.js, inicie somente o PostgreSQL:
 
 ```bash
 docker compose up -d postgres
@@ -229,35 +276,31 @@ Gere o Prisma Client:
 npm run prisma:generate
 ```
 
-Aplique migrations de desenvolvimento:
+Aplique as migrations de desenvolvimento:
 
 ```bash
 npm run db:migrate
 ```
 
-Confira o estado das migrations:
+Confira as migrations:
 
 ```bash
 npm run db:status
 ```
 
-## Executando a API
-
-A forma recomendada de executar todo o ambiente é com Docker Compose, conforme descrito na seção anterior.
-
-Para executar somente a API diretamente na máquina, com o PostgreSQL já iniciado:
+Inicie a API:
 
 ```bash
 npm run dev
 ```
 
-A API ficará disponível, por padrão, em:
+A API ficará disponível em:
 
 ```text
 http://localhost:3000
 ```
 
-O servidor exige que as variáveis `DATABASE_URL` e `JUNTOS_SE_FAZ_API_TOKEN` estejam configuradas.
+As variáveis `DATABASE_URL` e `STRIPE_SECRET_KEY` devem estar configuradas.
 
 ## Endpoints
 
@@ -265,11 +308,13 @@ O servidor exige que as variáveis `DATABASE_URL` e `JUNTOS_SE_FAZ_API_TOKEN` es
 | ------ | --------------- | ---------------------------------------- |
 | `GET`  | `/health`       | Verifica a disponibilidade da aplicação  |
 | `GET`  | `/payments`     | Lista o histórico de pagamentos          |
-| `POST` | `/payments`     | Cria um pagamento Pix                    |
+| `POST` | `/payments`     | Cria um pagamento com cartão             |
 | `GET`  | `/payments/:id` | Consulta um pagamento pelo identificador |
 | `GET`  | `/docs/`        | Exibe o Swagger UI                       |
 
-### Criar pagamento
+## Criar um pagamento
+
+O header `Idempotency-Key` é obrigatório e deve conter um UUID.
 
 ```http
 POST /payments
@@ -280,19 +325,88 @@ Idempotency-Key: 0ac9af1e-d972-4db1-a508-3c33d46faf17
 ```json
 {
   "amountInCents": 3990,
-  "reference": "order-123"
+  "reference": "order-123",
+  "paymentMethodId": "pm_card_visa"
 }
 ```
 
-O header `Idempotency-Key` é obrigatório e deve conter um UUID único por intenção de pagamento. A mesma chave deve ser reutilizada somente ao repetir a mesma operação.
+Exemplo com cURL:
 
-### Consultar pagamento
+```bash
+curl --request POST http://localhost:3000/payments \
+  --header "Content-Type: application/json" \
+  --header "Idempotency-Key: 0ac9af1e-d972-4db1-a508-3c33d46faf17" \
+  --data '{
+    "amountInCents": 3990,
+    "reference": "order-123",
+    "paymentMethodId": "pm_card_visa"
+  }'
+```
+
+Exemplo no PowerShell:
+
+```powershell
+$headers = @{
+  'Idempotency-Key' = '0ac9af1e-d972-4db1-a508-3c33d46faf17'
+}
+
+$body = @{
+  amountInCents = 3990
+  reference = 'order-123'
+  paymentMethodId = 'pm_card_visa'
+} | ConvertTo-Json
+
+Invoke-RestMethod `
+  -Method Post `
+  -Uri http://localhost:3000/payments `
+  -Headers $headers `
+  -ContentType 'application/json' `
+  -Body $body
+```
+
+Resposta de sucesso:
+
+```json
+{
+  "id": "74dd5f87-b96c-4e4b-8793-b8d67947f044",
+  "amountInCents": 3990,
+  "currency": "BRL",
+  "method": "card",
+  "reference": "order-123",
+  "status": "approved",
+  "providerPaymentId": "pi_123",
+  "createdAt": "2026-12-03T20:00:00.000Z",
+  "updatedAt": "2026-12-03T20:00:01.000Z"
+}
+```
+
+Os identificadores e datas da resposta variam a cada pagamento.
+
+## Idempotência
+
+A criação exige o header:
+
+```text
+Idempotency-Key
+```
+
+Regras:
+
+- deve ser um UUID;
+- representa uma única intenção de pagamento;
+- a mesma chave e os mesmos dados devolvem o pagamento existente;
+- a mesma chave com valor, referência ou PaymentMethod diferente retorna `409`;
+- a chave também é encaminhada à Stripe.
+
+A restrição `UNIQUE` no PostgreSQL protege a chave no banco.
+
+## Consultar um pagamento
 
 ```http
 GET /payments/74dd5f87-b96c-4e4b-8793-b8d67947f044
 ```
 
-### Histórico de pagamentos
+## Histórico de pagamentos
 
 ```http
 GET /payments?page=1&limit=20&status=approved&reference=order-123
@@ -309,7 +423,9 @@ Filtros disponíveis:
 | `createdFrom` | Data inicial em formato ISO 8601    | Sem limite |
 | `createdTo`   | Data final em formato ISO 8601      | Sem limite |
 
-Os pagamentos são retornados do mais recente para o mais antigo.
+Os pagamentos são ordenados por `createdAt` do mais recente para o mais antigo.
+
+A contagem e a consulta da página são executadas na mesma transação do banco.
 
 ## Swagger UI
 
@@ -319,7 +435,87 @@ Com a aplicação em execução, acesse:
 http://localhost:3000/docs/
 ```
 
-O Swagger UI apresenta os endpoints, parâmetros, schemas, exemplos e códigos HTTP. A interface também permite executar requisições contra a API local utilizando o botão **Try it out**.
+O Swagger UI documenta:
+
+- endpoints;
+- parâmetros;
+- headers;
+- schemas;
+- exemplos;
+- códigos de resposta.
+
+A interface permite executar requisições locais com o botão **Try it out**.
+
+## Integração Stripe
+
+A integração utiliza o SDK oficial da Stripe e a API PaymentIntents.
+
+O adaptador `StripePaymentGateway` está isolado atrás da porta `PaymentGateway`. Os casos de uso não dependem diretamente do SDK.
+
+A aplicação envia:
+
+- valor em centavos;
+- moeda `brl`;
+- PaymentMethod de cartão;
+- referência;
+- identificador local nos metadados;
+- chave de idempotência.
+
+Conversão de estados:
+
+| Stripe                    | Aplicação  |
+| ------------------------- | ---------- |
+| `succeeded`               | `approved` |
+| `processing`              | `pending`  |
+| `requires_action`         | `pending`  |
+| `requires_capture`        | `pending`  |
+| `requires_confirmation`   | `pending`  |
+| `requires_payment_method` | `declined` |
+| `canceled`                | `failed`   |
+
+Esta versão não implementa webhooks. Estados assíncronos permanecem como `pending` até uma futura sincronização.
+
+## Tratamento de erros
+
+O middleware global converte erros conhecidos em respostas HTTP consistentes.
+
+| Situação                         | Status HTTP                 |
+| -------------------------------- | --------------------------- |
+| Corpo ou identificador inválido  | `400 Bad Request`           |
+| PaymentMethod inválido           | `400 Bad Request`           |
+| Pagamento inválido               | `400 Bad Request`           |
+| Pagamento não encontrado         | `404 Not Found`             |
+| Conflito de idempotência         | `409 Conflict`              |
+| Falha na integração com a Stripe | `502 Bad Gateway`           |
+| Erro inesperado                  | `500 Internal Server Error` |
+
+Erros inesperados não expõem detalhes internos.
+
+## Logs estruturados
+
+A API utiliza Pino para emitir logs JSON.
+
+Cada requisição possui um `requestId`. O cliente pode enviar um UUID no header `X-Request-Id`; quando ausente ou inválido, a aplicação gera um UUID.
+
+O mesmo valor é devolvido no header:
+
+```text
+X-Request-Id
+```
+
+Cada conclusão de requisição registra:
+
+- `requestId`;
+- método;
+- caminho;
+- status HTTP;
+- duração.
+
+Erros inesperados usam o mesmo identificador de correlação.
+
+Headers, bodies e query strings não são registrados. Credenciais, cookies e chaves de idempotência também estão configurados para redação defensiva.
+
+O nível mínimo é configurado por `LOG_LEVEL`. O padrão é `info`.
 
 ## Testes
 
@@ -335,7 +531,9 @@ Execute os testes de integração:
 npm run test:integration
 ```
 
-Os testes de integração utilizam o banco configurado em `DATABASE_URL` e removem os registros da tabela de pagamentos durante a preparação dos cenários. Utilize somente um banco local ou descartável para executá-los.
+Os testes de integração usam o banco definido em `DATABASE_URL` e executam `deleteMany()` na tabela `payments`.
+
+Use somente um banco local ou descartável.
 
 Execute todos os testes:
 
@@ -343,13 +541,15 @@ Execute todos os testes:
 npm run test:all
 ```
 
-Execute em modo de observação:
+Modo de observação:
 
 ```bash
 npm run test:watch
 ```
 
-## Qualidade do código
+Os testes unitários do gateway utilizam um cliente Stripe simulado e não fazem chamadas externas.
+
+## Qualidade
 
 Verifique os tipos:
 
@@ -377,7 +577,7 @@ npm run format
 
 ## Build
 
-Gere o Prisma Client e compile a aplicação:
+Gere o Prisma Client e compile:
 
 ```bash
 npm run build
@@ -389,72 +589,33 @@ Execute o build:
 npm start
 ```
 
-## Integração de pagamento
+## Limitações do MVP
 
-A integração escolhida foi o gateway Juntos Se Faz em ambiente de testes.
+- somente cartão;
+- somente BRL;
+- Stripe test mode;
+- sem dados brutos de cartão;
+- sem frontend;
+- sem Stripe Checkout;
+- sem webhooks;
+- sem reembolsos;
+- sem pagamentos recorrentes;
+- sem captura manual;
+- sem autenticação e autorização.
 
-A implementação do gateway está isolada atrás da porta `PaymentGateway`. Dessa forma, os casos de uso não dependem diretamente do cliente HTTP ou de detalhes específicos do provedor.
-
-A integração envia:
-
-- valor do pagamento;
-- moeda BRL;
-- método Pix;
-- referência externa.
-
-A resposta do gateway é convertida para os estados e dados utilizados pelo domínio da aplicação.
-
-## Tratamento de erros
-
-A API utiliza um middleware global para converter erros conhecidos em respostas HTTP consistentes.
-
-| Situação                        | Status HTTP                 |
-| ------------------------------- | --------------------------- |
-| Corpo ou identificador inválido | `400 Bad Request`           |
-| Pagamento inválido              | `400 Bad Request`           |
-| Pagamento não encontrado        | `404 Not Found`             |
-| Falha no gateway                | `502 Bad Gateway`           |
-| Erro inesperado                 | `500 Internal Server Error` |
-
-Erros inesperados não expõem detalhes internos na resposta.
-
-## Logs estruturados
-
-A API utiliza o Pino para emitir logs estruturados em JSON.
-
-Cada requisição recebe um identificador de correlação. O cliente pode enviar um UUID no header `X-Request-Id`; quando o header não é informado ou não contém um UUID válido, a API gera um novo identificador. O mesmo valor é devolvido no header `X-Request-Id` da resposta.
-
-Ao concluir uma requisição, a aplicação registra:
-
-- identificador da requisição;
-- método HTTP;
-- caminho acessado;
-- status HTTP;
-- duração em milissegundos.
-
-Erros inesperados são registrados com o mesmo identificador da requisição. Erros esperados de domínio, aplicação ou integração continuam sendo convertidos em respostas HTTP sem serem registrados como falhas internas.
-
-Headers, bodies e query strings não são incluídos nos logs HTTP. Credenciais, cookies e chaves de idempotência também estão configurados para redação defensiva no logger.
-
-O nível mínimo pode ser configurado por meio de `LOG_LEVEL`. O valor padrão é `info`; durante os testes, quando a variável não é definida, os logs são silenciados.
-
-Exemplo de execução com logs de depuração:
-
-```powershell
-$env:LOG_LEVEL = 'debug'
-npm run dev
-```
+Quando autenticação for implementada, consultas e listagens deverão ser limitadas ao usuário, estabelecimento ou tenant autorizado.
 
 ## Uso de inteligência artificial
 
-O OpenAI Codex foi utilizado como ferramenta de apoio durante o desenvolvimento para:
+O OpenAI Codex foi utilizado como ferramenta de apoio para:
 
 - discutir decisões de arquitetura;
-- elaborar rascunhos de implementações;
+- elaborar rascunhos de implementação;
 - sugerir casos de teste;
-- revisar escopo e consistência das alterações;
-- auxiliar na elaboração da documentação.
+- revisar escopo e consistência;
+- auxiliar na documentação;
+- revisar a migração do gateway para Stripe.
 
-O código sugerido foi revisado antes de ser incorporado ao projeto. As alterações foram validadas com testes automatizados, verificação de tipos, lint e formatação.
+O código sugerido foi revisado antes de ser incorporado. As alterações foram validadas com testes automatizados, typecheck, lint, Prettier e revisão do diff.
 
-A ferramenta foi utilizada como suporte. As decisões finais, a integração das alterações e a validação do funcionamento permaneceram sob responsabilidade do desenvolvedor.
+A ferramenta foi utilizada como suporte. As decisões finais, a integração das alterações e a validação permaneceram sob responsabilidade do desenvolvedor.

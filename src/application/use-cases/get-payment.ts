@@ -1,8 +1,8 @@
-import { PaymentNotFoundError } from '../errors/payment-not-found-error';
-import type { PaymentRepository } from '../ports/payment-repository';
 import type { Payment } from '../../domain/entities/payment';
 import { PaymentMethod } from '../../domain/enums/payment-method';
 import { PaymentStatus } from '../../domain/enums/payment-status';
+import { PaymentNotFoundError } from '../errors/payment-not-found-error';
+import type { PaymentRepository } from '../ports/payment-repository';
 
 export interface GetPaymentInput {
   id: string;
@@ -16,7 +16,6 @@ export interface GetPaymentOutput {
   reference: string;
   status: PaymentStatus;
   providerPaymentId?: string;
-  pixCode?: string;
   failureCode?: string;
   failureMessage?: string;
   createdAt: Date;
@@ -49,7 +48,6 @@ export class GetPaymentUseCase {
       ...(payment.providerPaymentId !== undefined
         ? { providerPaymentId: payment.providerPaymentId }
         : {}),
-      ...(payment.pixCode !== undefined ? { pixCode: payment.pixCode } : {}),
       ...(payment.failureCode !== undefined
         ? { failureCode: payment.failureCode }
         : {}),

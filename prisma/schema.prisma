@@ -9,7 +9,7 @@ datasource db {
 }
 
 enum PaymentMethod {
-  PIX @map("pix")
+  CARD @map("card")
 }
 
 enum PaymentStatus {
@@ -20,19 +20,19 @@ enum PaymentStatus {
 }
 
 model Payment {
-  id                String        @id @db.Uuid
-  idempotencyKey    String       @unique @map("idempotency_key") @db.Uuid
-  amountInCents     Int           @map("amount_in_cents")
-  currency          String        @default("BRL") @db.Char(3)
-  method            PaymentMethod @default(PIX)
-  reference         String        @db.VarChar(255)
-  status            PaymentStatus @default(PENDING)
-  providerPaymentId String?       @unique @map("provider_payment_id")
-  pixCode           String?       @map("pix_code") @db.Text
-  failureCode       String?       @map("failure_code") @db.VarChar(100)
-  failureMessage    String?       @map("failure_message") @db.Text
-  createdAt         DateTime      @default(now()) @map("created_at") @db.Timestamptz(3)
-  updatedAt         DateTime      @updatedAt @map("updated_at") @db.Timestamptz(3)
+  id                      String        @id @db.Uuid
+  idempotencyKey          String        @unique @map("idempotency_key") @db.Uuid
+  amountInCents           Int           @map("amount_in_cents")
+  currency                String        @default("BRL") @db.Char(3)
+  method                  PaymentMethod @default(CARD)
+  reference               String        @db.VarChar(255)
+  status                  PaymentStatus @default(PENDING)
+  providerPaymentMethodId String?       @map("provider_payment_method_id") @db.VarChar(255)
+  providerPaymentId       String?       @unique @map("provider_payment_id")
+  failureCode             String?       @map("failure_code") @db.VarChar(100)
+  failureMessage          String?       @map("failure_message") @db.Text
+  createdAt               DateTime      @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt               DateTime      @updatedAt @map("updated_at") @db.Timestamptz(3)
 
   @@index([reference])
   @@index([status])

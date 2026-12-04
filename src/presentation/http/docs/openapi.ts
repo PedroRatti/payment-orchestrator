@@ -4,7 +4,7 @@ export const openApiDocument = {
     title: 'Payment Orchestrator API',
     version: '0.1.0',
     description:
-      'API for creating, retrieving and listing Pix payments processed through the Juntos Se Faz gateway.',
+      'API for creating, retrieving and listing card payments processed through Stripe test mode.',
   },
   servers: [
     {
@@ -130,11 +130,10 @@ export const openApiDocument = {
                       id: '74dd5f87-b96c-4e4b-8793-b8d67947f044',
                       amountInCents: 3990,
                       currency: 'BRL',
-                      method: 'pix',
+                      method: 'card',
                       reference: 'order-123',
                       status: 'approved',
-                      providerPaymentId: 'payments_123',
-                      pixCode: 'pix-code-123',
+                      providerPaymentId: 'pi_123',
                       createdAt: '2026-12-03T20:00:00.000Z',
                       updatedAt: '2026-12-03T20:00:01.000Z',
                     },
@@ -170,7 +169,7 @@ export const openApiDocument = {
       },
       post: {
         tags: ['Payments'],
-        summary: 'Create a Pix payment',
+        summary: 'Create a card payment with Stripe',
         operationId: 'createPayment',
         parameters: [
           {
@@ -196,6 +195,7 @@ export const openApiDocument = {
               example: {
                 amountInCents: 3990,
                 reference: 'order-123',
+                paymentMethodId: 'pm_card_visa',
               },
             },
           },
@@ -212,11 +212,10 @@ export const openApiDocument = {
                   id: '74dd5f87-b96c-4e4b-8793-b8d67947f044',
                   amountInCents: 3990,
                   currency: 'BRL',
-                  method: 'pix',
+                  method: 'card',
                   reference: 'order-123',
-                  status: 'pending',
-                  providerPaymentId: 'payments_123',
-                  pixCode: 'pix-code-123',
+                  status: 'approved',
+                  providerPaymentId: 'pi_123',
                   createdAt: '2026-12-03T20:00:00.000Z',
                   updatedAt: '2026-12-03T20:00:01.000Z',
                 },
@@ -224,7 +223,8 @@ export const openApiDocument = {
             },
           },
           '400': {
-            description: 'Invalid request, idempotency key or payment data',
+            description:
+              'Invalid request, idempotency key, PaymentMethod id or payment data',
             content: {
               'application/json': {
                 schema: {
@@ -243,7 +243,15 @@ export const openApiDocument = {
                     value: {
                       error: 'invalid_request',
                       message:
-                        'amountInCents must be a number and reference must be a string',
+                        'amountInCents must be a number, reference must be a string and paymentMethodId must be a string',
+                    },
+                  },
+                  invalidPaymentMethodId: {
+                    summary: 'Invalid Stripe PaymentMethod id',
+                    value: {
+                      error: 'invalid_payment_method_id',
+                      message:
+                        'paymentMethodId must be a valid Stripe PaymentMethod id',
                     },
                   },
                   invalidPayment: {
@@ -277,7 +285,7 @@ export const openApiDocument = {
             $ref: '#/components/responses/InternalServerError',
           },
           '502': {
-            description: 'Payment gateway failure',
+            description: 'Stripe gateway failure',
             content: {
               'application/json': {
                 schema: {
@@ -285,7 +293,7 @@ export const openApiDocument = {
                 },
                 example: {
                   error: 'gateway_unavailable',
-                  message: 'Unable to reach Juntos Se Faz gateway',
+                  message: 'Unable to reach Stripe gateway',
                 },
               },
             },
@@ -323,11 +331,10 @@ export const openApiDocument = {
                   id: '74dd5f87-b96c-4e4b-8793-b8d67947f044',
                   amountInCents: 3990,
                   currency: 'BRL',
-                  method: 'pix',
+                  method: 'card',
                   reference: 'order-123',
                   status: 'approved',
-                  providerPaymentId: 'payments_123',
-                  pixCode: 'pix-code-123',
+                  providerPaymentId: 'pi_123',
                   createdAt: '2026-12-03T20:00:00.000Z',
                   updatedAt: '2026-12-03T20:00:01.000Z',
                 },
@@ -386,7 +393,7 @@ export const openApiDocument = {
       CreatePaymentRequest: {
         type: 'object',
         additionalProperties: false,
-        required: ['amountInCents', 'reference'],
+        required: ['amountInCents', 'reference', 'paymentMethodId'],
         properties: {
           amountInCents: {
             type: 'integer',
@@ -400,6 +407,13 @@ export const openApiDocument = {
             maxLength: 255,
             description: 'External payment reference',
             example: 'order-123',
+          },
+          paymentMethodId: {
+            type: 'string',
+            pattern: '^pm_[a-zA-Z0-9_]+$',
+            description:
+              'Stripe PaymentMethod identifier. Use a test PaymentMethod such as pm_card_visa in test mode.',
+            example: 'pm_card_visa',
           },
         },
       },
@@ -431,7 +445,7 @@ export const openApiDocument = {
           },
           method: {
             type: 'string',
-            enum: ['pix'],
+            enum: ['card'],
           },
           reference: {
             type: 'string',
@@ -443,9 +457,8 @@ export const openApiDocument = {
           },
           providerPaymentId: {
             type: 'string',
-          },
-          pixCode: {
-            type: 'string',
+            description: 'Stripe PaymentIntent identifier',
+            example: 'pi_123',
           },
           failureCode: {
             type: 'string',

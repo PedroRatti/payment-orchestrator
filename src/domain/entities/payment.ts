@@ -6,13 +6,16 @@ import { InvalidPaymentError } from '../errors/invalid-payment-error';
 import { InvalidPaymentStatusTransitionError } from '../errors/invalid-payment-status-transition-error';
 
 const MAX_REFERENCE_LENGTH = 255;
+const MAX_PAYMENT_METHOD_ID_LENGTH = 255;
 const UUID_PATTERN =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+const STRIPE_PAYMENT_METHOD_ID_PATTERN = /^pm_[a-zA-Z0-9_]+$/;
 
 export interface CreatePaymentProps {
   idempotencyKey: string;
   amountInCents: number;
   reference: string;
+  providerPaymentMethodId: string;
 }
 
 export interface PaymentProps {
@@ -23,8 +26,8 @@ export interface PaymentProps {
   method: PaymentMethod;
   reference: string;
   status: PaymentStatus;
+  providerPaymentMethodId?: string;
   providerPaymentId?: string;
-  pixCode?: string;
   failureCode?: string;
   failureMessage?: string;
   createdAt: Date;
@@ -37,10 +40,12 @@ export class Payment {
   static create(input: CreatePaymentProps): Payment {
     const idempotencyKey = input.idempotencyKey.trim();
     const reference = input.reference.trim();
+    const providerPaymentMethodId = input.providerPaymentMethodId.trim();
 
     Payment.validateIdempotencyKey(idempotencyKey);
     Payment.validateAmount(input.amountInCents);
     Payment.validateReference(reference);
+    Payment.validateProviderPaymentMethodId(providerPaymentMethodId);
 
     const now = new Date();
 
@@ -49,9 +54,10 @@ export class Payment {
       idempotencyKey,
       amountInCents: input.amountInCents,
       currency: 'BRL',
-      method: PaymentMethod.PIX,
+      method: PaymentMethod.CARD,
       reference,
       status: PaymentStatus.PENDING,
+      providerPaymentMethodId,
       createdAt: now,
       updatedAt: now,
     });
@@ -62,6 +68,10 @@ export class Payment {
     Payment.validateAmount(props.amountInCents);
     Payment.validateReference(props.reference);
 
+    if (props.providerPaymentMethodId !== undefined) {
+      Payment.validateProviderPaymentMethodId(props.providerPaymentMethodId);
+    }
+
     return new Payment({
       ...props,
       createdAt: new Date(props.createdAt),
@@ -69,27 +79,21 @@ export class Payment {
     });
   }
 
-  attachProviderDetails(providerPaymentId: string, pixCode?: string): void {
+  attachProviderDetails(providerPaymentId: string): void {
     this.validateProviderPaymentId(providerPaymentId);
-
     this.props.providerPaymentId = providerPaymentId;
-
-    if (pixCode !== undefined) {
-      this.props.pixCode = pixCode;
-    }
-
     this.touch();
   }
 
-  markAsApproved(providerPaymentId: string, pixCode?: string): void {
+  markAsApproved(providerPaymentId: string): void {
     this.ensureCanTransitionTo(PaymentStatus.APPROVED);
-    this.assignProviderDetails(providerPaymentId, pixCode);
+    this.assignProviderPaymentId(providerPaymentId);
     this.changeStatus(PaymentStatus.APPROVED);
   }
 
   markAsDeclined(providerPaymentId: string): void {
     this.ensureCanTransitionTo(PaymentStatus.DECLINED);
-    this.assignProviderDetails(providerPaymentId);
+    this.assignProviderPaymentId(providerPaymentId);
     this.changeStatus(PaymentStatus.DECLINED);
   }
 
@@ -105,7 +109,7 @@ export class Payment {
     }
 
     if (providerPaymentId !== undefined) {
-      this.assignProviderDetails(providerPaymentId);
+      this.assignProviderPaymentId(providerPaymentId);
     }
 
     this.props.failureCode = failureCode;
@@ -141,12 +145,12 @@ export class Payment {
     return this.props.status;
   }
 
-  get providerPaymentId(): string | undefined {
-    return this.props.providerPaymentId;
+  get providerPaymentMethodId(): string | undefined {
+    return this.props.providerPaymentMethodId;
   }
 
-  get pixCode(): string | undefined {
-    return this.props.pixCode;
+  get providerPaymentId(): string | undefined {
+    return this.props.providerPaymentId;
   }
 
   get failureCode(): string | undefined {
@@ -193,22 +197,28 @@ export class Payment {
     }
   }
 
+  private static validateProviderPaymentMethodId(
+    providerPaymentMethodId: string,
+  ): void {
+    if (
+      providerPaymentMethodId.length > MAX_PAYMENT_METHOD_ID_LENGTH ||
+      !STRIPE_PAYMENT_METHOD_ID_PATTERN.test(providerPaymentMethodId)
+    ) {
+      throw new InvalidPaymentError(
+        'Provider payment method id must be a valid Stripe PaymentMethod id',
+      );
+    }
+  }
+
   private validateProviderPaymentId(providerPaymentId: string): void {
     if (providerPaymentId.trim().length === 0) {
       throw new InvalidPaymentError('Provider payment id cannot be empty');
     }
   }
 
-  private assignProviderDetails(
-    providerPaymentId: string,
-    pixCode?: string,
-  ): void {
+  private assignProviderPaymentId(providerPaymentId: string): void {
     this.validateProviderPaymentId(providerPaymentId);
     this.props.providerPaymentId = providerPaymentId;
-
-    if (pixCode !== undefined) {
-      this.props.pixCode = pixCode;
-    }
   }
 
   private ensureCanTransitionTo(nextStatus: PaymentStatus): void {
