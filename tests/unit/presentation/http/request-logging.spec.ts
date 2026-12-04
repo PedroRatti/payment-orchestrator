@@ -3,10 +3,12 @@ import type { Server } from 'node:http';
 import type { Express } from 'express';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+import type { PaymentWebhookVerifier } from '../../../../src/application/ports/payment-webhook-verifier';
 import { createApp } from '../../../../src/main/app';
 import type { CreatePaymentExecutor } from '../../../../src/presentation/http/controllers/create-payment.controller';
 import type { GetPaymentExecutor } from '../../../../src/presentation/http/controllers/get-payment.controller';
 import type { ListPaymentsExecutor } from '../../../../src/presentation/http/controllers/list-payments.controller';
+import type { ProcessPaymentWebhookExecutor } from '../../../../src/presentation/http/controllers/stripe-webhook.controller';
 import type { HttpLogger } from '../../../../src/presentation/http/middlewares/request-logger';
 
 const REQUEST_ID = '74dd5f87-b96c-4e4b-8793-b8d67947f044';
@@ -21,6 +23,8 @@ describe('HTTP request logging', () => {
   let createPaymentUseCase: CreatePaymentExecutor;
   let getPaymentUseCase: GetPaymentExecutor;
   let listPaymentsUseCase: ListPaymentsExecutor;
+  let paymentWebhookVerifier: PaymentWebhookVerifier;
+  let processPaymentWebhookUseCase: ProcessPaymentWebhookExecutor;
   let rootLogger: HttpLogger;
   let requestLogger: HttpLogger;
   let app: Express;
@@ -35,6 +39,14 @@ describe('HTTP request logging', () => {
     };
 
     listPaymentsUseCase = {
+      execute: vi.fn(),
+    };
+
+    paymentWebhookVerifier = {
+      verify: vi.fn().mockReturnValue(null),
+    };
+
+    processPaymentWebhookUseCase = {
       execute: vi.fn(),
     };
 
@@ -54,6 +66,8 @@ describe('HTTP request logging', () => {
       createPaymentUseCase,
       getPaymentUseCase,
       listPaymentsUseCase,
+      paymentWebhookVerifier,
+      processPaymentWebhookUseCase,
       logger: rootLogger,
     });
   });
@@ -108,6 +122,7 @@ describe('HTTP request logging', () => {
       Authorization: 'Bearer secret-token',
       Cookie: 'session=secret-session',
       'Idempotency-Key': 'secret-idempotency-key',
+      'Stripe-Signature': 'secret-stripe-signature',
     });
 
     const serializedCalls = JSON.stringify(
@@ -117,6 +132,7 @@ describe('HTTP request logging', () => {
     expect(serializedCalls).not.toContain('secret-token');
     expect(serializedCalls).not.toContain('secret-session');
     expect(serializedCalls).not.toContain('secret-idempotency-key');
+    expect(serializedCalls).not.toContain('secret-stripe-signature');
     expect(serializedCalls).not.toContain('should-not-be-logged');
 
     expect(requestLogger.info).toHaveBeenCalledWith(
@@ -132,6 +148,45 @@ describe('HTTP request logging', () => {
         },
       }),
       'HTTP request completed',
+    );
+  });
+
+  it('does not include the webhook body or signature in logs', async () => {
+    const payload = JSON.stringify({
+      id: 'evt_sensitive',
+      object: 'event',
+      type: 'payment_intent.succeeded',
+      sensitiveValue: 'secret-webhook-body',
+      data: {
+        object: {
+          id: 'pi_sensitive',
+          object: 'payment_intent',
+        },
+      },
+    });
+
+    const result = await postWebhook(app, payload, 'secret-stripe-signature');
+
+    expect(result.status).toBe(200);
+
+    const serializedInfoCalls = JSON.stringify(
+      vi.mocked(requestLogger.info).mock.calls,
+    );
+    const serializedErrorCalls = JSON.stringify(
+      vi.mocked(requestLogger.error).mock.calls,
+    );
+
+    expect(serializedInfoCalls).not.toContain('secret-webhook-body');
+    expect(serializedInfoCalls).not.toContain('secret-stripe-signature');
+    expect(serializedInfoCalls).not.toContain('evt_sensitive');
+    expect(serializedInfoCalls).not.toContain('pi_sensitive');
+
+    expect(serializedErrorCalls).not.toContain('secret-webhook-body');
+    expect(serializedErrorCalls).not.toContain('secret-stripe-signature');
+
+    expect(paymentWebhookVerifier.verify).toHaveBeenCalledWith(
+      Buffer.from(payload),
+      'secret-stripe-signature',
     );
   });
 
@@ -180,6 +235,42 @@ async function getJson(
     const response = await fetch(`http://127.0.0.1:${address.port}${path}`, {
       headers,
     });
+
+    return {
+      status: response.status,
+      headers: response.headers,
+      body: await response.json(),
+    };
+  } finally {
+    await closeServer(server);
+  }
+}
+
+async function postWebhook(
+  app: Express,
+  payload: string,
+  signature: string,
+): Promise<HttpResult> {
+  const server = await startServer(app);
+
+  try {
+    const address = server.address();
+
+    if (address === null || typeof address === 'string') {
+      throw new Error('Unable to determine HTTP server address');
+    }
+
+    const response = await fetch(
+      `http://127.0.0.1:${address.port}/webhooks/stripe`,
+      {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'Stripe-Signature': signature,
+        },
+        body: payload,
+      },
+    );
 
     return {
       status: response.status,

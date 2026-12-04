@@ -131,6 +131,10 @@ describe('GET /payments', () => {
       message: 'Status must be one of: pending, approved, declined, failed',
     },
     {
+      query: 'status=pending&status=approved',
+      message: 'status must be provided only once',
+    },
+    {
       query: 'createdFrom=invalid',
       message: 'createdFrom must be a valid date',
     },

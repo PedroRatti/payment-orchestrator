@@ -96,6 +96,30 @@ describe('PrismaPaymentRepository', () => {
     expect(persistedPayment?.providerPaymentId).toBe('pi_123');
   });
 
+  it('persists payment failure details', async () => {
+    const payment = createPayment();
+
+    await repository.create(payment);
+
+    payment.markAsFailed(
+      'payment_canceled',
+      'Payment was canceled by the provider',
+      'pi_123',
+    );
+
+    await repository.update(payment);
+
+    const persistedPayment = await repository.findById(payment.id);
+
+    expect(persistedPayment).not.toBeNull();
+    expect(persistedPayment?.status).toBe(PaymentStatus.FAILED);
+    expect(persistedPayment?.providerPaymentId).toBe('pi_123');
+    expect(persistedPayment?.failureCode).toBe('payment_canceled');
+    expect(persistedPayment?.failureMessage).toBe(
+      'Payment was canceled by the provider',
+    );
+  });
+
   it('lists payments using pagination and newest-first ordering', async () => {
     const newestPayment = createPaymentFixture({
       id: '74dd5f87-b96c-4e4b-8793-b8d67947f044',
