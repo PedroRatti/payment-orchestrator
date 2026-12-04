@@ -5,6 +5,7 @@ import { GetPaymentUseCase } from '../application/use-cases/get-payment';
 import { ListPaymentsUseCase } from '../application/use-cases/list-payments';
 import { PrismaPaymentRepository } from '../infrastructure/database/repositories/prisma-payment-repository';
 import { JuntosSeFazPaymentGateway } from '../infrastructure/gateways/juntos-se-faz/juntos-se-faz-payment-gateway';
+import { logger } from '../infrastructure/logging/logger';
 import { createApp } from './app';
 
 const DEFAULT_PORT = 3000;
@@ -31,8 +32,9 @@ const app = createApp({
   createPaymentUseCase,
   getPaymentUseCase,
   listPaymentsUseCase,
+  logger,
 });
 
 app.listen(port, () => {
-  console.info(`HTTP server listening on port ${port}`);
+  logger.info({ port }, 'HTTP server listening');
 });

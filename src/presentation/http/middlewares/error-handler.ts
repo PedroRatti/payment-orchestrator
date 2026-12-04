@@ -5,6 +5,7 @@ import { InvalidPaymentHistoryQueryError } from '../../../application/errors/inv
 import { PaymentGatewayError } from '../../../application/errors/payment-gateway-error';
 import { PaymentNotFoundError } from '../../../application/errors/payment-not-found-error';
 import { InvalidPaymentError } from '../../../domain/errors/invalid-payment-error';
+import type { HttpLogger } from './request-logger';
 
 export function errorHandler(
   error: unknown,
@@ -51,6 +52,15 @@ export function errorHandler(
       message: error.message,
     });
   }
+
+  const requestLogger = response.locals.logger as HttpLogger | undefined;
+
+  requestLogger?.error(
+    {
+      err: error,
+    },
+    'Unexpected request error',
+  );
 
   return response.status(500).json({
     error: 'internal_server_error',

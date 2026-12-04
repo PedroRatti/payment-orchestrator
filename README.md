@@ -8,10 +8,13 @@ O projeto foi desenvolvido como parte de um desafio técnico para demonstrar org
 
 - Criação de pagamentos Pix.
 - Consulta de pagamentos pelo identificador.
+- Histórico de pagamentos com paginação e filtros.
+- Idempotência na criação de pagamentos.
 - Integração com o gateway Juntos Se Faz.
 - Persistência de pagamentos no PostgreSQL.
 - Controle dos estados do pagamento.
 - Tratamento centralizado de erros.
+- Logs estruturados com correlação de requisições.
 - Documentação OpenAPI com Swagger UI.
 - Testes unitários e de integração.
 
@@ -23,6 +26,7 @@ O projeto foi desenvolvido como parte de um desafio técnico para demonstrar org
 - Prisma ORM
 - PostgreSQL
 - Docker Compose
+- Pino
 - Vitest
 - Swagger UI
 - ESLint
@@ -137,16 +141,17 @@ Copy-Item .env.example .env
 
 Variáveis disponíveis:
 
-| Variável                  | Descrição                   | Exemplo                                                                            |
-| ------------------------- | --------------------------- | ---------------------------------------------------------------------------------- |
-| `PORT`                    | Porta da API HTTP           | `3000`                                                                             |
-| `POSTGRES_DB`             | Nome do banco PostgreSQL    | `payment_orchestrator`                                                             |
-| `POSTGRES_USER`           | Usuário do PostgreSQL       | `postgres`                                                                         |
-| `POSTGRES_PASSWORD`       | Senha do PostgreSQL local   | `postgres`                                                                         |
-| `POSTGRES_PORT`           | Porta local do PostgreSQL   | `5432`                                                                             |
-| `DATABASE_URL`            | URL utilizada pelo Prisma   | `postgresql://postgres:postgres@localhost:5432/payment_orchestrator?schema=public` |
-| `JUNTOS_SE_FAZ_BASE_URL`  | URL base do gateway         | `https://www.juntosefaz.com.br/gateway/api/v1`                                     |
-| `JUNTOS_SE_FAZ_API_TOKEN` | Token do ambiente de testes | fornecido pelo gateway                                                             |
+| Variável                  | Descrição                          | Exemplo                                                                            |
+| ------------------------- | ---------------------------------- | ---------------------------------------------------------------------------------- |
+| `PORT`                    | Porta da API HTTP                  | `3000`                                                                             |
+| `LOG_LEVEL`               | Nível mínimo dos logs estruturados | `info`                                                                             |
+| `POSTGRES_DB`             | Nome do banco PostgreSQL           | `payment_orchestrator`                                                             |
+| `POSTGRES_USER`           | Usuário do PostgreSQL              | `postgres`                                                                         |
+| `POSTGRES_PASSWORD`       | Senha do PostgreSQL local          | `postgres`                                                                         |
+| `POSTGRES_PORT`           | Porta local do PostgreSQL          | `5432`                                                                             |
+| `DATABASE_URL`            | URL utilizada pelo Prisma          | `postgresql://postgres:postgres@localhost:5432/payment_orchestrator?schema=public` |
+| `JUNTOS_SE_FAZ_BASE_URL`  | URL base do gateway                | `https://www.juntosefaz.com.br/gateway/api/v1`                                     |
+| `JUNTOS_SE_FAZ_API_TOKEN` | Token do ambiente de testes        | fornecido pelo gateway                                                             |
 
 Preencha `JUNTOS_SE_FAZ_API_TOKEN` com um token válido do ambiente de testes.
 
@@ -366,6 +371,33 @@ A API utiliza um middleware global para converter erros conhecidos em respostas 
 | Erro inesperado                 | `500 Internal Server Error` |
 
 Erros inesperados não expõem detalhes internos na resposta.
+
+## Logs estruturados
+
+A API utiliza o Pino para emitir logs estruturados em JSON.
+
+Cada requisição recebe um identificador de correlação. O cliente pode enviar um UUID no header `X-Request-Id`; quando o header não é informado ou não contém um UUID válido, a API gera um novo identificador. O mesmo valor é devolvido no header `X-Request-Id` da resposta.
+
+Ao concluir uma requisição, a aplicação registra:
+
+- identificador da requisição;
+- método HTTP;
+- caminho acessado;
+- status HTTP;
+- duração em milissegundos.
+
+Erros inesperados são registrados com o mesmo identificador da requisição. Erros esperados de domínio, aplicação ou integração continuam sendo convertidos em respostas HTTP sem serem registrados como falhas internas.
+
+Headers, bodies e query strings não são incluídos nos logs HTTP. Credenciais, cookies e chaves de idempotência também estão configurados para redação defensiva no logger.
+
+O nível mínimo pode ser configurado por meio de `LOG_LEVEL`. O valor padrão é `info`; durante os testes, quando a variável não é definida, os logs são silenciados.
+
+Exemplo de execução com logs de depuração:
+
+```powershell
+$env:LOG_LEVEL = 'debug'
+npm run dev
+```
 
 ## Uso de inteligência artificial
 
