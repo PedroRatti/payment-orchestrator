@@ -13,6 +13,7 @@ import type { CreatePaymentExecutor } from '../../../../src/presentation/http/co
 import type { GetPaymentExecutor } from '../../../../src/presentation/http/controllers/get-payment.controller';
 import type { ListPaymentsExecutor } from '../../../../src/presentation/http/controllers/list-payments.controller';
 
+const TEST_API_KEY = 'test-api-key-with-at-least-32-characters';
 const DEFAULT_IDEMPOTENCY_KEY = '0ac9af1e-d972-4db1-a508-3c33d46faf17';
 const PAYMENT_METHOD_ID = 'pm_card_visa';
 
@@ -41,6 +42,7 @@ describe('POST /payments', () => {
     };
 
     app = createApp({
+      apiKey: TEST_API_KEY,
       createPaymentUseCase,
       getPaymentUseCase,
       listPaymentsUseCase,
@@ -219,9 +221,12 @@ async function postJson(
     const response = await fetch(`http://127.0.0.1:${address.port}${path}`, {
       method: 'POST',
       headers: {
+        Authorization: `Bearer ${TEST_API_KEY}`,
         'Content-Type': 'application/json',
         ...(idempotencyKey !== null
-          ? { 'Idempotency-Key': idempotencyKey }
+          ? {
+              'Idempotency-Key': idempotencyKey,
+            }
           : {}),
       },
       body: JSON.stringify(body),

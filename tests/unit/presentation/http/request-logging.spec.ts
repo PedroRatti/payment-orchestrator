@@ -12,6 +12,7 @@ import type { ProcessPaymentWebhookExecutor } from '../../../../src/presentation
 import type { HttpLogger } from '../../../../src/presentation/http/middlewares/request-logger';
 
 const REQUEST_ID = '74dd5f87-b96c-4e4b-8793-b8d67947f044';
+const TEST_API_KEY = 'test-api-key-with-at-least-32-characters';
 
 interface HttpResult {
   status: number;
@@ -68,6 +69,7 @@ describe('HTTP request logging', () => {
       listPaymentsUseCase,
       paymentWebhookVerifier,
       processPaymentWebhookUseCase,
+      apiKey: TEST_API_KEY,
       logger: rootLogger,
     });
   });
@@ -119,7 +121,7 @@ describe('HTTP request logging', () => {
 
   it('does not include sensitive headers in the request log', async () => {
     await getJson(app, '/health?token=should-not-be-logged', {
-      Authorization: 'Bearer secret-token',
+      Authorization: `Bearer ${TEST_API_KEY}`,
       Cookie: 'session=secret-session',
       'Idempotency-Key': 'secret-idempotency-key',
       'Stripe-Signature': 'secret-stripe-signature',
@@ -129,7 +131,7 @@ describe('HTTP request logging', () => {
       vi.mocked(requestLogger.info).mock.calls,
     );
 
-    expect(serializedCalls).not.toContain('secret-token');
+    expect(serializedCalls).not.toContain(TEST_API_KEY);
     expect(serializedCalls).not.toContain('secret-session');
     expect(serializedCalls).not.toContain('secret-idempotency-key');
     expect(serializedCalls).not.toContain('secret-stripe-signature');
@@ -199,6 +201,7 @@ describe('HTTP request logging', () => {
       app,
       '/payments/74dd5f87-b96c-4e4b-8793-b8d67947f044',
       {
+        Authorization: `Bearer ${TEST_API_KEY}`,
         'X-Request-Id': REQUEST_ID,
       },
     );

@@ -15,6 +15,7 @@ import { createApp } from '../../../../src/main/app';
 const STRIPE_SECRET_KEY = 'sk_test_example';
 const WEBHOOK_SECRET = 'whsec_test_secret';
 const PROVIDER_PAYMENT_ID = 'pi_123';
+const TEST_API_KEY = 'test-api-key-with-at-least-32-characters';
 
 interface HttpResult {
   status: number;
@@ -53,6 +54,7 @@ describe('POST /webhooks/stripe', () => {
       listPaymentsUseCase,
       paymentWebhookVerifier,
       processPaymentWebhookUseCase,
+      apiKey: TEST_API_KEY,
     });
   });
 

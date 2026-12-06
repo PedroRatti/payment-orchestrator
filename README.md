@@ -12,6 +12,7 @@ O projeto foi desenvolvido como parte de um desafio técnico para demonstrar org
 - Histórico paginado de pagamentos.
 - Filtros por status, referência e período.
 - Idempotência obrigatória na criação.
+- Autenticação por API key nas operações de pagamentos.
 - Recebimento de webhooks assinados da Stripe.
 - Sincronização assíncrona do estado dos pagamentos.
 - Persistência no PostgreSQL.
@@ -155,6 +156,24 @@ Em uma aplicação com front-end, o PaymentMethod seria criado com Stripe.js ou 
 
 A chave secreta da Stripe e o segredo de assinatura do webhook são usados somente no servidor e nunca devem ser enviados ao cliente, registrados nos logs ou versionados.
 
+## Autenticação da API
+
+As operações de criação, consulta e listagem de pagamentos exigem uma API key estática no header `Authorization`:
+
+```http
+Authorization: Bearer your-api-key
+```
+
+A chave é configurada pela variável `API_KEY` e deve conter pelo menos 32 caracteres. Use um valor aleatório e mantenha-o somente no `.env` local.
+
+As seguintes rotas permanecem públicas:
+
+- `GET /health`;
+- `GET /docs/`;
+- `POST /webhooks/stripe`.
+
+O webhook utiliza sua própria autenticação por assinatura da Stripe e não deve receber a API key.
+
 ## Pré-requisitos
 
 Antes de iniciar, instale:
@@ -248,6 +267,7 @@ Variáveis disponíveis:
 | `POSTGRES_PASSWORD`     | Senha do PostgreSQL local                | `postgres`                                                                         |
 | `POSTGRES_PORT`         | Porta local do PostgreSQL                | `5432`                                                                             |
 | `DATABASE_URL`          | URL utilizada pelo Prisma fora do Docker | `postgresql://postgres:postgres@localhost:5432/payment_orchestrator?schema=public` |
+| `API_KEY`               | Chave estática de acesso à API           | valor aleatório com pelo menos 32 caracteres                                       |
 | `STRIPE_SECRET_KEY`     | Chave secreta do ambiente de teste       | `sk_test_...`                                                                      |
 | `STRIPE_WEBHOOK_SECRET` | Segredo de assinatura do webhook         | `whsec_...`                                                                        |
 
@@ -263,7 +283,7 @@ Construa a imagem e inicie os serviços:
 docker compose up --build -d
 ```
 
-`STRIPE_SECRET_KEY` e `STRIPE_WEBHOOK_SECRET` são encaminhados como variáveis de ambiente. Nenhuma credencial é incorporada à imagem.
+`API_KEY`, `STRIPE_SECRET_KEY` e `STRIPE_WEBHOOK_SECRET` são encaminhados como variáveis de ambiente. Nenhuma credencial é incorporada à imagem.
 
 Confira o estado dos containers:
 
@@ -357,20 +377,31 @@ A API ficará disponível em:
 http://localhost:3000
 ```
 
-As variáveis `DATABASE_URL`, `STRIPE_SECRET_KEY` e `STRIPE_WEBHOOK_SECRET` devem estar configuradas.
+As variáveis `DATABASE_URL`, `API_KEY`, `STRIPE_SECRET_KEY` e `STRIPE_WEBHOOK_SECRET` devem estar configuradas.
 
 Nenhuma migration adicional é necessária para o webhook. O campo `provider_payment_id` existente é único e permite localizar o pagamento pelo PaymentIntent.
 
 ## Endpoints
 
-| Método | Rota               | Descrição                                |
-| ------ | ------------------ | ---------------------------------------- |
-| `GET`  | `/health`          | Verifica a disponibilidade da aplicação  |
-| `GET`  | `/payments`        | Lista o histórico de pagamentos          |
-| `POST` | `/payments`        | Cria um pagamento com cartão             |
-| `GET`  | `/payments/:id`    | Consulta um pagamento pelo identificador |
-| `POST` | `/webhooks/stripe` | Recebe eventos assinados da Stripe       |
-| `GET`  | `/docs/`           | Exibe o Swagger UI                       |
+| Método | Rota               | Autenticação      | Descrição                                |
+| ------ | ------------------ | ----------------- | ---------------------------------------- |
+| `GET`  | `/health`          | Pública           | Verifica a disponibilidade da aplicação  |
+| `GET`  | `/payments`        | Bearer API key    | Lista o histórico de pagamentos          |
+| `POST` | `/payments`        | Bearer API key    | Cria um pagamento com cartão             |
+| `GET`  | `/payments/:id`    | Bearer API key    | Consulta um pagamento pelo identificador |
+| `POST` | `/webhooks/stripe` | Assinatura Stripe | Recebe eventos assinados da Stripe       |
+| `GET`  | `/docs/`           | Pública           | Exibe o Swagger UI                       |
+
+### Testar a autenticação no Postman
+
+Para chamar uma rota de pagamentos:
+
+1. abra a aba **Authorization** da requisição;
+2. selecione o tipo **Bearer Token**;
+3. informe o mesmo valor configurado em `API_KEY`;
+4. envie a requisição.
+
+Uma chave ausente, inválida ou enviada em outro formato retorna `401 Unauthorized`.
 
 ## Criar um pagamento
 
@@ -379,6 +410,7 @@ O header `Idempotency-Key` é obrigatório e deve conter um UUID.
 ```http
 POST /payments
 Content-Type: application/json
+Authorization: Bearer your-api-key
 Idempotency-Key: 0ac9af1e-d972-4db1-a508-3c33d46faf17
 ```
 
@@ -395,6 +427,7 @@ Exemplo com cURL:
 ```bash
 curl --request POST http://localhost:3000/payments \
   --header "Content-Type: application/json" \
+  --header "Authorization: Bearer your-api-key" \
   --header "Idempotency-Key: 0ac9af1e-d972-4db1-a508-3c33d46faf17" \
   --data '{
     "amountInCents": 3990,
@@ -407,6 +440,7 @@ Exemplo no PowerShell:
 
 ```powershell
 $headers = @{
+  Authorization = 'Bearer your-api-key'
   'Idempotency-Key' = '0ac9af1e-d972-4db1-a508-3c33d46faf17'
 }
 
@@ -464,12 +498,14 @@ A restrição `UNIQUE` no PostgreSQL protege a chave no banco.
 
 ```http
 GET /payments/74dd5f87-b96c-4e4b-8793-b8d67947f044
+Authorization: Bearer your-api-key
 ```
 
 ## Histórico de pagamentos
 
 ```http
 GET /payments?page=1&limit=20&status=approved&reference=order-123
+Authorization: Bearer your-api-key
 ```
 
 Filtros disponíveis:
@@ -573,9 +609,10 @@ O Swagger UI documenta:
 - schemas;
 - exemplos;
 - códigos de resposta;
+- autenticação Bearer por API key;
 - assinatura e respostas do webhook.
 
-A interface permite executar requisições locais com o botão **Try it out**.
+A interface permite executar requisições locais com o botão **Try it out**. Use o botão **Authorize** para informar a API key antes de chamar as operações de pagamentos.
 
 ## Integração Stripe
 
@@ -617,6 +654,7 @@ O middleware global converte erros conhecidos em respostas HTTP consistentes.
 | Corpo ou identificador inválido  | `400 Bad Request`           |
 | PaymentMethod inválido           | `400 Bad Request`           |
 | Assinatura do webhook inválida   | `400 Bad Request`           |
+| API key ausente ou inválida      | `401 Unauthorized`          |
 | Pagamento não encontrado         | `404 Not Found`             |
 | Conflito de idempotência         | `409 Conflict`              |
 | Falha na integração com a Stripe | `502 Bad Gateway`           |
@@ -752,9 +790,11 @@ npm start
 - sem Redis;
 - sem armazenamento completo dos eventos;
 - sem deploy público do webhook;
-- sem autenticação e autorização.
+- autenticação com uma única API key estática;
+- sem usuários, JWT, papéis ou permissões;
+- sem isolamento de dados por usuário, estabelecimento ou tenant.
 
-Quando autenticação for implementada, consultas e listagens deverão ser limitadas ao usuário, estabelecimento ou tenant autorizado.
+Em uma evolução futura, consultas e listagens deverão ser limitadas ao usuário, estabelecimento ou tenant autorizado.
 
 ## Uso de inteligência artificial
 
@@ -767,6 +807,7 @@ O OpenAI Codex foi utilizado como ferramenta de apoio para:
 - auxiliar na documentação;
 - revisar a migração do gateway para Stripe;
 - auxiliar na implementação e validação do webhook da Stripe.
+- auxiliar na implementação e validação da autenticação por API key.
 
 O código sugerido foi revisado antes de ser incorporado. As alterações foram validadas com testes automatizados, typecheck, lint, Prettier e revisão do diff.
 

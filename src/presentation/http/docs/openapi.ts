@@ -1,3 +1,13 @@
+const paymentSecurity = [
+  {
+    ApiKeyBearer: [],
+  },
+];
+
+const unauthorizedResponse = {
+  $ref: '#/components/responses/Unauthorized',
+};
+
 export const openApiDocument = {
   openapi: '3.0.3',
   info: {
@@ -54,6 +64,7 @@ export const openApiDocument = {
         tags: ['Payments'],
         summary: 'List payment history',
         operationId: 'listPayments',
+        security: paymentSecurity,
         parameters: [
           {
             name: 'page',
@@ -166,6 +177,7 @@ export const openApiDocument = {
               },
             },
           },
+          '401': unauthorizedResponse,
           '500': {
             $ref: '#/components/responses/InternalServerError',
           },
@@ -175,6 +187,7 @@ export const openApiDocument = {
         tags: ['Payments'],
         summary: 'Create a card payment with Stripe',
         operationId: 'createPayment',
+        security: paymentSecurity,
         parameters: [
           {
             name: 'Idempotency-Key',
@@ -269,6 +282,7 @@ export const openApiDocument = {
               },
             },
           },
+          '401': unauthorizedResponse,
           '409': {
             description:
               'Idempotency key was already used with different payment data',
@@ -310,6 +324,7 @@ export const openApiDocument = {
         tags: ['Payments'],
         summary: 'Get a payment by id',
         operationId: 'getPayment',
+        security: paymentSecurity,
         parameters: [
           {
             name: 'id',
@@ -359,6 +374,7 @@ export const openApiDocument = {
               },
             },
           },
+          '401': unauthorizedResponse,
           '404': {
             description: 'Payment not found',
             content: {
@@ -460,6 +476,15 @@ export const openApiDocument = {
     },
   },
   components: {
+    securitySchemes: {
+      ApiKeyBearer: {
+        type: 'http',
+        scheme: 'bearer',
+        bearerFormat: 'API key',
+        description:
+          'Static API key configured by the server through API_KEY. The key must contain at least 32 characters.',
+      },
+    },
     schemas: {
       HealthResponse: {
         type: 'object',
@@ -624,6 +649,29 @@ export const openApiDocument = {
       },
     },
     responses: {
+      Unauthorized: {
+        description: 'Missing or invalid API key',
+        headers: {
+          'WWW-Authenticate': {
+            description: 'Bearer authentication challenge',
+            schema: {
+              type: 'string',
+              example: 'Bearer realm="payment-orchestrator"',
+            },
+          },
+        },
+        content: {
+          'application/json': {
+            schema: {
+              $ref: '#/components/schemas/ErrorResponse',
+            },
+            example: {
+              error: 'unauthorized',
+              message: 'Authentication required',
+            },
+          },
+        },
+      },
       InternalServerError: {
         description: 'Unexpected internal error',
         content: {

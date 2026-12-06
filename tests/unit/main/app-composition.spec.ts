@@ -7,7 +7,18 @@ import type { GetPaymentExecutor } from '../../../src/presentation/http/controll
 import type { ListPaymentsExecutor } from '../../../src/presentation/http/controllers/list-payments.controller';
 import type { ProcessPaymentWebhookExecutor } from '../../../src/presentation/http/controllers/stripe-webhook.controller';
 
+const TEST_API_KEY = 'test-api-key-with-at-least-32-characters';
+
 describe('createApp', () => {
+  it('requires an API key with at least 32 characters', () => {
+    expect(() =>
+      createApp({
+        ...createRequiredDependencies(),
+        apiKey: 'short-api-key',
+      }),
+    ).toThrow('API key must contain at least 32 characters');
+  });
+
   it('rejects a webhook verifier without its use case', () => {
     const paymentWebhookVerifier: PaymentWebhookVerifier = {
       verify: vi.fn(),
@@ -16,6 +27,7 @@ describe('createApp', () => {
     expect(() =>
       createApp({
         ...createRequiredDependencies(),
+        apiKey: TEST_API_KEY,
         paymentWebhookVerifier,
       }),
     ).toThrow(
@@ -31,6 +43,7 @@ describe('createApp', () => {
     expect(() =>
       createApp({
         ...createRequiredDependencies(),
+        apiKey: TEST_API_KEY,
         processPaymentWebhookUseCase,
       }),
     ).toThrow(
@@ -50,6 +63,7 @@ describe('createApp', () => {
     expect(() =>
       createApp({
         ...createRequiredDependencies(),
+        apiKey: TEST_API_KEY,
         paymentWebhookVerifier,
         processPaymentWebhookUseCase,
       }),

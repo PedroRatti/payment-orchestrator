@@ -12,6 +12,8 @@ import { createApp } from '../../../../src/main/app';
 import type { CreatePaymentExecutor } from '../../../../src/presentation/http/controllers/create-payment.controller';
 import type { GetPaymentExecutor } from '../../../../src/presentation/http/controllers/get-payment.controller';
 
+const TEST_API_KEY = 'test-api-key-with-at-least-32-characters';
+
 interface HttpResult {
   status: number;
   body: unknown;
@@ -39,6 +41,7 @@ describe('GET /payments', () => {
     );
 
     app = createApp({
+      apiKey: TEST_API_KEY,
       createPaymentUseCase,
       getPaymentUseCase,
       listPaymentsUseCase,
@@ -185,7 +188,11 @@ async function getJson(app: Express, path: string): Promise<HttpResult> {
       throw new Error('Unable to determine HTTP server address');
     }
 
-    const response = await fetch(`http://127.0.0.1:${address.port}${path}`);
+    const response = await fetch(`http://127.0.0.1:${address.port}${path}`, {
+      headers: {
+        Authorization: `Bearer ${TEST_API_KEY}`,
+      },
+    });
 
     return {
       status: response.status,

@@ -1,7 +1,7 @@
 import express, { type Express } from 'express';
 
-import { logger } from '../infrastructure/logging/logger';
 import type { PaymentWebhookVerifier } from '../application/ports/payment-webhook-verifier';
+import { logger } from '../infrastructure/logging/logger';
 import type { CreatePaymentExecutor } from '../presentation/http/controllers/create-payment.controller';
 import { CreatePaymentController } from '../presentation/http/controllers/create-payment.controller';
 import type { GetPaymentExecutor } from '../presentation/http/controllers/get-payment.controller';
@@ -10,6 +10,7 @@ import type { ListPaymentsExecutor } from '../presentation/http/controllers/list
 import { ListPaymentsController } from '../presentation/http/controllers/list-payments.controller';
 import type { ProcessPaymentWebhookExecutor } from '../presentation/http/controllers/stripe-webhook.controller';
 import { StripeWebhookController } from '../presentation/http/controllers/stripe-webhook.controller';
+import { createApiKeyAuth } from '../presentation/http/middlewares/api-key-auth';
 import { errorHandler } from '../presentation/http/middlewares/error-handler';
 import type { HttpLogger } from '../presentation/http/middlewares/request-logger';
 import { createRequestLogger } from '../presentation/http/middlewares/request-logger';
@@ -19,6 +20,7 @@ import { createPaymentRouter } from '../presentation/http/routes/payment.routes'
 import { createStripeWebhookRouter } from '../presentation/http/routes/stripe-webhook.routes';
 
 export interface AppDependencies {
+  apiKey: string;
   createPaymentUseCase: CreatePaymentExecutor;
   getPaymentUseCase: GetPaymentExecutor;
   listPaymentsUseCase: ListPaymentsExecutor;
@@ -30,6 +32,7 @@ export interface AppDependencies {
 export function createApp(dependencies: AppDependencies): Express {
   const app = express();
   const appLogger = dependencies.logger ?? logger;
+  const authenticateApiKey = createApiKeyAuth(dependencies.apiKey);
 
   app.disable('x-powered-by');
   app.use(createRequestLogger(appLogger));
@@ -80,6 +83,7 @@ export function createApp(dependencies: AppDependencies): Express {
   app.use('/health', healthRouter);
   app.use(
     '/payments',
+    authenticateApiKey,
     createPaymentRouter(
       createPaymentController,
       getPaymentController,

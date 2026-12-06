@@ -9,6 +9,8 @@ import type { GetPaymentExecutor } from '../../../../src/presentation/http/contr
 import type { ListPaymentsExecutor } from '../../../../src/presentation/http/controllers/list-payments.controller';
 import { openApiDocument } from '../../../../src/presentation/http/docs/openapi';
 
+const TEST_API_KEY = 'test-api-key-with-at-least-32-characters';
+
 describe('API documentation', () => {
   let app: Express;
 
@@ -29,6 +31,7 @@ describe('API documentation', () => {
       createPaymentUseCase,
       getPaymentUseCase,
       listPaymentsUseCase,
+      apiKey: TEST_API_KEY,
     });
   });
 
@@ -54,6 +57,41 @@ describe('API documentation', () => {
     expect(openApiDocument.paths['/payments'].post).toBeDefined();
     expect(openApiDocument.paths['/payments/{id}'].get).toBeDefined();
     expect(openApiDocument.paths['/webhooks/stripe'].post).toBeDefined();
+  });
+
+  it('documents API key authentication for payment operations', () => {
+    expect(openApiDocument.components.securitySchemes.ApiKeyBearer).toEqual({
+      type: 'http',
+      scheme: 'bearer',
+      bearerFormat: 'API key',
+      description:
+        'Static API key configured by the server through API_KEY. The key must contain at least 32 characters.',
+    });
+
+    const paymentOperations = [
+      openApiDocument.paths['/payments'].get,
+      openApiDocument.paths['/payments'].post,
+      openApiDocument.paths['/payments/{id}'].get,
+    ];
+
+    for (const operation of paymentOperations) {
+      expect(operation.security).toEqual([
+        {
+          ApiKeyBearer: [],
+        },
+      ]);
+
+      expect(operation.responses['401']).toEqual({
+        $ref: '#/components/responses/Unauthorized',
+      });
+    }
+  });
+
+  it('keeps health and Stripe webhook operations public', () => {
+    expect(openApiDocument.paths['/health'].get).not.toHaveProperty('security');
+    expect(openApiDocument.paths['/webhooks/stripe'].post).not.toHaveProperty(
+      'security',
+    );
   });
 
   it('documents payment history filters', () => {

@@ -14,6 +14,7 @@ const DEFAULT_PORT = 3000;
 
 const port = Number.parseInt(process.env.PORT ?? String(DEFAULT_PORT), 10);
 
+const apiKey = process.env.API_KEY ?? '';
 const stripeSecretKey = process.env.STRIPE_SECRET_KEY ?? '';
 const stripeWebhookSecret = process.env.STRIPE_WEBHOOK_SECRET ?? '';
 
@@ -40,6 +41,7 @@ const processPaymentWebhookUseCase = new ProcessPaymentWebhookUseCase(
 );
 
 const app = createApp({
+  apiKey,
   createPaymentUseCase,
   getPaymentUseCase,
   listPaymentsUseCase,
