@@ -4,6 +4,160 @@ API back-end para criação, consulta e listagem de pagamentos com cartão, inte
 
 O projeto foi desenvolvido como parte de um desafio técnico para demonstrar organização de código, integração com serviços externos, persistência, validação, idempotência, observabilidade e documentação de APIs.
 
+## Quick Start para avaliadores
+
+Este roteiro inicia a API e o PostgreSQL inteiramente em containers. Não é
+necessário instalar Node.js ou npm para seguir a opção recomendada com Docker.
+
+### 1. Pré-requisitos
+
+Para executar com Docker Compose:
+
+- Git;
+- Docker Engine ou Docker Desktop com Docker Compose;
+- uma conta Stripe com acesso ao **test mode**.
+
+Para executar diretamente na máquina, sem colocar a API em um container:
+
+- Git;
+- Node.js 24 ou superior e npm;
+- PostgreSQL acessível pela aplicação.
+- uma conta Stripe com acesso ao **test mode**.
+
+Para receber webhooks localmente:
+
+- Stripe CLI instalada e autenticada com `stripe login`.
+
+### 2. Clone e configure o ambiente
+
+```bash
+git clone https://github.com/PedroRatti/payment-orchestrator
+cd payment-orchestrator
+```
+
+Crie o arquivo `.env` no Linux ou macOS:
+
+```bash
+cp .env.example .env
+```
+
+No PowerShell:
+
+```powershell
+Copy-Item .env.example .env
+```
+
+Gere uma API key aleatória. No Linux ou macOS:
+
+```bash
+openssl rand -hex 32
+```
+
+No PowerShell:
+
+```powershell
+[Convert]::ToHexString(
+  [Security.Cryptography.RandomNumberGenerator]::GetBytes(32)
+).ToLower()
+```
+
+No Dashboard da Stripe, ative o **test mode**, abra a área de chaves da API e
+copie a chave secreta iniciada por `sk_test_`. Nunca use uma chave `sk_live_`
+neste projeto.
+
+Edite o `.env` e preencha os valores sem aspas:
+
+```dotenv
+API_KEY=cole-a-api-key-gerada-aqui
+STRIPE_SECRET_KEY=sk_test_copie-a-chave-da-stripe-aqui
+STRIPE_WEBHOOK_SECRET=whsec_copie-o-segredo-do-listener-aqui
+```
+
+O `API_KEY` deve ter pelo menos 32 caracteres. Não versione o `.env` nem copie
+credenciais reais para código, logs, issues ou commits.
+
+Para obter `STRIPE_WEBHOOK_SECRET`, execute primeiro, em outro terminal, e
+mantenha o processo aberto:
+
+```bash
+stripe login
+stripe listen --forward-to http://localhost:3000/webhooks/stripe
+```
+
+Copie o segredo `whsec_...` exibido pela CLI para o `.env`. O listener pode ser
+iniciado antes da API; depois que os containers subirem, ele encaminhará os
+eventos para a rota local. Esse passo deve ocorrer antes do Compose porque a API
+valida o segredo de webhook durante a inicialização.
+
+### 3. Inicie e verifique a aplicação
+
+```bash
+docker compose up --build -d
+docker compose ps
+```
+
+O container da API aguarda o PostgreSQL ficar saudável e executa
+`prisma migrate deploy` antes de iniciar o servidor. Não é necessário executar
+migrations ou comandos Node.js no host.
+
+Verifique o health check:
+
+```bash
+curl http://localhost:3000/health
+```
+
+No PowerShell:
+
+```powershell
+Invoke-RestMethod http://localhost:3000/health
+```
+
+A resposta esperada é `{"status":"ok"}`. Se a API não ficar saudável, consulte
+os logs com `docker compose logs api`.
+
+### 4. Faça o primeiro pagamento pelo Swagger
+
+Abra [http://localhost:3000/docs/](http://localhost:3000/docs/), clique em
+**Authorize** e informe somente o valor de `API_KEY` configurado no `.env`.
+Depois, abra `POST /payments`, clique em **Try it out** e use uma chave UUID no
+header `Idempotency-Key`, por exemplo:
+
+```text
+0ac9af1e-d972-4db1-a508-3c33d46faf17
+```
+
+Payload válido para test mode:
+
+```json
+{
+  "amountInCents": 3990,
+  "reference": "quick-start-order-001",
+  "paymentMethodId": "pm_card_visa"
+}
+```
+
+Envie a requisição. O retorno esperado é `201 Created`. Para criar outra
+intenção, use uma nova chave UUID; repetir a mesma chave e o mesmo payload
+recupera o pagamento existente.
+
+### 5. Execute a coleção Postman
+
+Importe os dois arquivos do diretório [`postman/`](postman/), selecione o
+ambiente **Payment Orchestrator - Local** e preencha `api_key` com o valor de
+`API_KEY`. A coleção pode ser executada na ordem apresentada pelo Collection
+Runner; seus scripts geram dados e preservam as variáveis necessárias aos
+replays, conflitos e consultas.
+
+### 6. Encerre os serviços
+
+```bash
+docker compose down
+```
+
+Esse comando preserva o volume do PostgreSQL. Use `docker compose down --volumes`
+somente quando também quiser apagar os dados locais. Encerre o `stripe listen`
+com `Ctrl+C` no terminal em que ele estiver executando.
+
 ## Funcionalidades
 
 - Criação de pagamentos com cartão.
