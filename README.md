@@ -404,6 +404,37 @@ Para chamar uma rota de pagamentos:
 
 Uma chave ausente, inválida ou enviada em outro formato retorna `401 Unauthorized`.
 
+### Coleção Postman
+
+O diretório [`postman/`](postman/) contém os arquivos prontos para importação:
+
+- `payment-orchestrator.postman_collection.json`: coleção Postman v2.1;
+- `payment-orchestrator.postman_environment.json`: ambiente local sem
+  credenciais ou segredos.
+
+No Postman, use **Import** para carregar os dois arquivos, selecione o ambiente
+**Payment Orchestrator - Local** e configure somente `api_key` com o mesmo valor
+de `API_KEY` usado pela aplicação. O valor padrão de `base_url` é
+`http://localhost:3000` e pode ser alterado no ambiente quando necessário.
+
+Para validar o fluxo completo pelo **Collection Runner**, execute a coleção na
+ordem em que as pastas aparecem. O script da criação aprovada gera
+`idempotency_key` e `reference`, e captura `payment_id`; as requisições seguintes
+reutilizam essas variáveis para testar replay, conflito, consulta e filtros. A
+coleção também cobre autenticação, validações, pagamento recusado e assinaturas
+de webhook inválidas.
+
+As requisições de health check, autenticação, validação, histórico, paginação,
+UUID inválido, pagamento inexistente e webhooks podem ser executadas
+individualmente. Para executar replay, conflito, consulta do pagamento capturado
+ou filtro por `reference` isoladamente, execute antes **Create approved payment**
+ou preencha manualmente `payment_id`, `idempotency_key` e `reference` no ambiente.
+Cada requisição possui assertions para status e contrato da resposta.
+
+Os cenários aprovado e recusado usam PaymentMethods de teste da Stripe e exigem
+que `STRIPE_SECRET_KEY` esteja configurada com uma chave de test mode. Nenhuma
+chave da Stripe é armazenada na coleção ou no ambiente versionado.
+
 ## Criar um pagamento
 
 O header `Idempotency-Key` é obrigatório e deve conter um UUID.
