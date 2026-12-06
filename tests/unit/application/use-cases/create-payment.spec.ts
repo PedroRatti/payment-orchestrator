@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { IdempotencyConflictError } from '../../../../src/application/errors/idempotency-conflict-error';
+import { IdempotencyKeyAlreadyExistsError } from '../../../../src/application/errors/idempotency-key-already-exists-error';
 import { PaymentGatewayError } from '../../../../src/application/errors/payment-gateway-error';
 import type { PaymentGateway } from '../../../../src/application/ports/payment-gateway';
 import type { PaymentRepository } from '../../../../src/application/ports/payment-repository';
@@ -117,6 +118,49 @@ describe('CreatePaymentUseCase', () => {
 
     expect(paymentRepository.create).not.toHaveBeenCalled();
     expect(paymentRepository.update).not.toHaveBeenCalled();
+    expect(paymentGateway.createPayment).not.toHaveBeenCalled();
+  });
+
+  it('returns the concurrently persisted payment without processing it again', async () => {
+    const concurrentPayment = createPayment();
+    vi.mocked(paymentRepository.create).mockRejectedValue(
+      new IdempotencyKeyAlreadyExistsError(IDEMPOTENCY_KEY),
+    );
+    vi.mocked(paymentRepository.findByIdempotencyKey)
+      .mockResolvedValueOnce(null)
+      .mockResolvedValueOnce(concurrentPayment);
+
+    const output = await sut.execute(createInput());
+
+    expect(output.id).toBe(concurrentPayment.id);
+    expect(output.status).toBe(PaymentStatus.PENDING);
+    expect(paymentRepository.findByIdempotencyKey).toHaveBeenCalledTimes(2);
+    expect(paymentGateway.createPayment).not.toHaveBeenCalled();
+    expect(paymentRepository.update).not.toHaveBeenCalled();
+  });
+
+  it('rejects different data after a concurrent insert', async () => {
+    vi.mocked(paymentRepository.create).mockRejectedValue(
+      new IdempotencyKeyAlreadyExistsError(IDEMPOTENCY_KEY),
+    );
+    vi.mocked(paymentRepository.findByIdempotencyKey)
+      .mockResolvedValueOnce(null)
+      .mockResolvedValueOnce(createPayment());
+
+    await expect(
+      sut.execute({ ...createInput(), amountInCents: 4990 }),
+    ).rejects.toBeInstanceOf(IdempotencyConflictError);
+
+    expect(paymentGateway.createPayment).not.toHaveBeenCalled();
+  });
+
+  it('propagates unrelated repository errors', async () => {
+    const databaseError = new Error('database unavailable');
+    vi.mocked(paymentRepository.create).mockRejectedValue(databaseError);
+
+    await expect(sut.execute(createInput())).rejects.toBe(databaseError);
+
+    expect(paymentRepository.findByIdempotencyKey).toHaveBeenCalledOnce();
     expect(paymentGateway.createPayment).not.toHaveBeenCalled();
   });
 

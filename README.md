@@ -495,6 +495,12 @@ Regras:
 
 A restrição `UNIQUE` no PostgreSQL protege a chave no banco.
 
+Em requisições concorrentes, o PostgreSQL coordena qual inserção vence. Somente
+a requisição que persistiu o pagamento chama a Stripe; as demais recuperam o
+mesmo registro e aplicam as regras acima. Como o pagamento é salvo antes da
+chamada externa, uma resposta concorrente com os mesmos dados pode apresentar o
+estado `pending` enquanto a requisição vencedora ainda conclui o processamento.
+
 ## Consultar um pagamento
 
 ```http

@@ -4,6 +4,7 @@ import type {
   PaymentHistoryRepository,
 } from '../../../application/ports/payment-history-repository';
 import type { PaymentRepository } from '../../../application/ports/payment-repository';
+import { IdempotencyKeyAlreadyExistsError } from '../../../application/errors/idempotency-key-already-exists-error';
 import type { PaymentWebhookRepository } from '../../../application/ports/payment-webhook-repository';
 import type { Payment } from '../../../domain/entities/payment';
 import { PaymentStatus as DomainPaymentStatus } from '../../../domain/enums/payment-status';
@@ -21,9 +22,17 @@ export class PrismaPaymentRepository
   constructor(private readonly database: PrismaClient = prisma) {}
 
   async create(payment: Payment): Promise<void> {
-    await this.database.payment.create({
-      data: PrismaPaymentMapper.toCreateInput(payment),
-    });
+    try {
+      await this.database.payment.create({
+        data: PrismaPaymentMapper.toCreateInput(payment),
+      });
+    } catch (error) {
+      if (this.isIdempotencyKeyUniqueViolation(error)) {
+        throw new IdempotencyKeyAlreadyExistsError(payment.idempotencyKey);
+      }
+
+      throw error;
+    }
   }
 
   async update(payment: Payment): Promise<void> {
@@ -136,5 +145,55 @@ export class PrismaPaymentRepository
       case DomainPaymentStatus.FAILED:
         return PrismaPaymentStatus.FAILED;
     }
+  }
+
+  private isIdempotencyKeyUniqueViolation(error: unknown): boolean {
+    if (typeof error !== 'object' || error === null || !('code' in error)) {
+      return false;
+    }
+
+    const prismaError = error as { code?: unknown; meta?: unknown };
+
+    if (prismaError.code !== 'P2002') {
+      return false;
+    }
+
+    if (typeof prismaError.meta !== 'object' || prismaError.meta === null) {
+      return false;
+    }
+
+    const target = (prismaError.meta as { target?: unknown }).target;
+
+    if (
+      Array.isArray(target) &&
+      target.some(
+        (field) => field === 'idempotencyKey' || field === 'idempotency_key',
+      )
+    ) {
+      return true;
+    }
+
+    const driverAdapterError = (
+      prismaError.meta as { driverAdapterError?: unknown }
+    ).driverAdapterError;
+
+    if (typeof driverAdapterError !== 'object' || driverAdapterError === null) {
+      return false;
+    }
+
+    const cause = (driverAdapterError as { cause?: unknown }).cause;
+
+    if (typeof cause !== 'object' || cause === null) {
+      return false;
+    }
+
+    const constraint = (cause as { constraint?: unknown }).constraint;
+
+    return (
+      typeof constraint === 'object' &&
+      constraint !== null &&
+      (constraint as { index?: unknown }).index ===
+        'payments_idempotency_key_key'
+    );
   }
 }

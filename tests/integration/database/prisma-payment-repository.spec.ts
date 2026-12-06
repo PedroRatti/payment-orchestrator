@@ -1,5 +1,9 @@
-import { afterAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { IdempotencyKeyAlreadyExistsError } from '../../../src/application/errors/idempotency-key-already-exists-error';
+import type { PaymentGateway } from '../../../src/application/ports/payment-gateway';
+import type { PaymentRepository } from '../../../src/application/ports/payment-repository';
+import { CreatePaymentUseCase } from '../../../src/application/use-cases/create-payment';
 import { Payment } from '../../../src/domain/entities/payment';
 import { PaymentMethod } from '../../../src/domain/enums/payment-method';
 import { PaymentStatus } from '../../../src/domain/enums/payment-status';
@@ -78,7 +82,80 @@ describe('PrismaPaymentRepository', () => {
 
     await repository.create(firstPayment);
 
-    await expect(repository.create(duplicatePayment)).rejects.toThrow();
+    await expect(repository.create(duplicatePayment)).rejects.toBeInstanceOf(
+      IdempotencyKeyAlreadyExistsError,
+    );
+  });
+
+  it('does not translate a P2002 violation unrelated to idempotency', async () => {
+    const firstPayment = createPaymentFixture({
+      id: '74dd5f87-b96c-4e4b-8793-b8d67947f044',
+      idempotencyKey: IDEMPOTENCY_KEY,
+      reference: 'order-123',
+      status: PaymentStatus.PENDING,
+      createdAt: new Date(),
+    });
+    const duplicateIdPayment = createPaymentFixture({
+      id: firstPayment.id,
+      idempotencyKey: '773a6974-d189-4f09-9c0a-3c41971a7677',
+      reference: 'order-456',
+      status: PaymentStatus.PENDING,
+      createdAt: new Date(),
+    });
+
+    await repository.create(firstPayment);
+
+    const error = await repository
+      .create(duplicateIdPayment)
+      .catch((caughtError: unknown) => caughtError);
+
+    expect(error).toMatchObject({ code: 'P2002' });
+    expect(error).not.toBeInstanceOf(IdempotencyKeyAlreadyExistsError);
+  });
+
+  it('coordinates concurrent equal requests with one row and one gateway call', async () => {
+    const synchronizedRepository = synchronizeInitialLookups(repository);
+    const paymentGateway = createPaymentGateway();
+    const useCase = new CreatePaymentUseCase(
+      synchronizedRepository,
+      paymentGateway,
+    );
+
+    const [firstResult, secondResult] = await Promise.all([
+      useCase.execute(createPaymentInput()),
+      useCase.execute(createPaymentInput()),
+    ]);
+
+    expect(firstResult.id).toBe(secondResult.id);
+    expect(await prisma.payment.count()).toBe(1);
+    expect(paymentGateway.createPayment).toHaveBeenCalledOnce();
+  });
+
+  it('rejects one of two concurrent requests with different data', async () => {
+    const synchronizedRepository = synchronizeInitialLookups(repository);
+    const paymentGateway = createPaymentGateway();
+    const useCase = new CreatePaymentUseCase(
+      synchronizedRepository,
+      paymentGateway,
+    );
+
+    const results = await Promise.allSettled([
+      useCase.execute(createPaymentInput()),
+      useCase.execute({ ...createPaymentInput(), amountInCents: 4990 }),
+    ]);
+
+    expect(
+      results.filter((result) => result.status === 'fulfilled'),
+    ).toHaveLength(1);
+    const rejectedResult = results.find(
+      (result) => result.status === 'rejected',
+    );
+    expect(rejectedResult).toMatchObject({
+      status: 'rejected',
+      reason: expect.objectContaining({ name: 'IdempotencyConflictError' }),
+    });
+    expect(await prisma.payment.count()).toBe(1);
+    expect(paymentGateway.createPayment).toHaveBeenCalledOnce();
   });
 
   it('updates a persisted payment', async () => {
@@ -219,6 +296,52 @@ function createPayment(): Payment {
     reference: 'order-123',
     providerPaymentMethodId: PAYMENT_METHOD_ID,
   });
+}
+
+function createPaymentInput() {
+  return {
+    idempotencyKey: IDEMPOTENCY_KEY,
+    amountInCents: 3990,
+    reference: 'order-123',
+    providerPaymentMethodId: PAYMENT_METHOD_ID,
+  };
+}
+
+function createPaymentGateway(): PaymentGateway {
+  return {
+    createPayment: vi.fn().mockResolvedValue({
+      providerPaymentId: 'pi_concurrent',
+      status: PaymentStatus.APPROVED,
+    }),
+  };
+}
+
+function synchronizeInitialLookups(
+  delegate: PaymentRepository,
+): PaymentRepository {
+  let lookupCount = 0;
+  let releaseLookups: (() => void) | undefined;
+  const bothLookupsStarted = new Promise<void>((resolve) => {
+    releaseLookups = resolve;
+  });
+
+  return {
+    create: (payment) => delegate.create(payment),
+    update: (payment) => delegate.update(payment),
+    findById: (id) => delegate.findById(id),
+    async findByIdempotencyKey(idempotencyKey) {
+      lookupCount += 1;
+
+      if (lookupCount <= 2) {
+        if (lookupCount === 2) {
+          releaseLookups?.();
+        }
+        await bothLookupsStarted;
+      }
+
+      return delegate.findByIdempotencyKey(idempotencyKey);
+    },
+  };
 }
 
 function createPaymentFixture(input: CreatePaymentFixtureInput): Payment {

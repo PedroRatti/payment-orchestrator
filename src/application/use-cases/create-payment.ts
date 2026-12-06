@@ -2,6 +2,7 @@ import { Payment } from '../../domain/entities/payment';
 import { PaymentMethod } from '../../domain/enums/payment-method';
 import { PaymentStatus } from '../../domain/enums/payment-status';
 import { IdempotencyConflictError } from '../errors/idempotency-conflict-error';
+import { IdempotencyKeyAlreadyExistsError } from '../errors/idempotency-key-already-exists-error';
 import { PaymentGatewayError } from '../errors/payment-gateway-error';
 import type { PaymentGateway } from '../ports/payment-gateway';
 import type { PaymentRepository } from '../ports/payment-repository';
@@ -51,7 +52,23 @@ export class CreatePaymentUseCase {
       return this.toOutput(existingPayment);
     }
 
-    await this.paymentRepository.create(payment);
+    try {
+      await this.paymentRepository.create(payment);
+    } catch (error) {
+      if (!(error instanceof IdempotencyKeyAlreadyExistsError)) {
+        throw error;
+      }
+
+      const concurrentlyCreatedPayment =
+        await this.paymentRepository.findByIdempotencyKey(idempotencyKey);
+
+      if (concurrentlyCreatedPayment === null) {
+        throw error;
+      }
+
+      this.ensureSamePayment(concurrentlyCreatedPayment, payment);
+      return this.toOutput(concurrentlyCreatedPayment);
+    }
 
     try {
       const gatewayPayment = await this.paymentGateway.createPayment({
