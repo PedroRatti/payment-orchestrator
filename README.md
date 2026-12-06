@@ -22,6 +22,7 @@ O projeto foi desenvolvido como parte de um desafio técnico para demonstrar org
 - Containerização da API e do banco de dados.
 - Documentação OpenAPI com Swagger UI.
 - Testes unitários e de integração.
+- Pipeline de integração contínua com GitHub Actions.
 
 ## Tecnologias
 
@@ -726,6 +727,32 @@ Os testes unitários do gateway utilizam um cliente Stripe simulado e não fazem
 
 Os testes do webhook geram assinaturas localmente com o SDK da Stripe e também não fazem chamadas externas.
 
+## Integração contínua
+
+O workflow do GitHub Actions é executado automaticamente em:
+
+- pull requests direcionados à branch `main`;
+- pushes enviados à branch `main`.
+
+A pipeline utiliza Node.js 24 e um serviço PostgreSQL isolado e descartável. As dependências são instaladas com `npm ci`, utilizando o cache do npm.
+
+As seguintes validações são executadas:
+
+- geração do Prisma Client;
+- Prettier;
+- typecheck;
+- ESLint;
+- testes unitários;
+- aplicação das migrations;
+- testes de integração;
+- build.
+
+Qualquer falha interrompe o job e faz a execução da pipeline falhar.
+
+O banco da CI existe somente durante o job. A pipeline não utiliza chaves reais da Stripe nem imprime segredos nos logs.
+
+O workflow possui somente permissão de leitura do conteúdo do repositório e um timeout para evitar execuções indefinidas.
+
 ## Qualidade
 
 Verifique os tipos:
@@ -808,6 +835,7 @@ O OpenAI Codex foi utilizado como ferramenta de apoio para:
 - revisar a migração do gateway para Stripe;
 - auxiliar na implementação e validação do webhook da Stripe.
 - auxiliar na implementação e validação da autenticação por API key.
+- auxiliar na implementação e validação da pipeline de integração contínua.
 
 O código sugerido foi revisado antes de ser incorporado. As alterações foram validadas com testes automatizados, typecheck, lint, Prettier e revisão do diff.
 
